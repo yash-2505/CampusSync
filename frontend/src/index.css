@@ -1,0 +1,195 @@
+@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ========== BASE RESET ========== */
+@layer base {
+  *,
+  *::before,
+  *::after {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    background-color: #FFFFFF;
+    color: #0A0A0A;
+    line-height: 1.6;
+    overflow-x: hidden;
+  }
+
+  ::selection {
+    background-color: #F4D000;
+    color: #0A0A0A;
+  }
+}
+
+/* ========== COMPONENT UTILITIES ========== */
+@layer components {
+  /* Pill Buttons */
+  .btn-pill {
+    @apply inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full font-bold text-sm tracking-wide transition-all duration-200 cursor-pointer whitespace-nowrap;
+  }
+
+  .btn-pill-black {
+    @apply btn-pill bg-brand-black text-white hover:bg-gray-800;
+  }
+
+  .btn-pill-yellow {
+    @apply btn-pill bg-brand-yellow text-brand-black hover:bg-brand-yellow-hover;
+  }
+
+  .btn-pill-outline {
+    @apply btn-pill bg-transparent border-2 border-brand-black text-brand-black hover:bg-brand-black hover:text-white;
+  }
+
+  .btn-pill-outline-white {
+    @apply btn-pill bg-transparent border-2 border-white text-white hover:bg-white hover:text-brand-black;
+  }
+
+  .btn-pill-sm {
+    @apply px-4 py-1.5 text-xs;
+  }
+
+  /* Condensed Display Headers */
+  .heading-display {
+    font-family: 'Bebas Neue', Impact, sans-serif;
+    letter-spacing: 0.02em;
+    line-height: 0.95;
+    text-transform: uppercase;
+  }
+
+  /* Card Styles */
+  .card-dbtm {
+    @apply bg-white rounded-2xl overflow-hidden shadow-card transition-all duration-300;
+  }
+
+  .card-dbtm:hover {
+    @apply shadow-card-hover;
+    transform: translateY(-4px);
+  }
+
+  /* Category Pill Badge */
+  .pill-badge {
+    @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold tracking-normal;
+  }
+
+  .pill-badge-black {
+    @apply pill-badge bg-brand-black/90 backdrop-blur-sm text-white shadow-sm;
+  }
+
+  .pill-badge-yellow {
+    @apply pill-badge bg-brand-yellow text-brand-black font-bold;
+  }
+
+  .pill-badge-outline {
+    @apply pill-badge bg-brand-off-white border border-brand-gray-light text-brand-gray-dark font-medium;
+  }
+
+  .pill-badge-neutral {
+    @apply pill-badge bg-slate-100 text-slate-700 border border-slate-200/80 font-medium text-[11px];
+  }
+
+  /* Form Inputs */
+  .input-dbtm {
+    @apply w-full px-4 py-3 rounded-xl bg-brand-off-white border border-brand-gray-light text-brand-black text-sm font-medium placeholder-brand-gray focus:outline-none focus:ring-2 focus:ring-brand-yellow focus:border-brand-yellow transition-all;
+  }
+
+  .label-dbtm {
+    @apply block text-xs font-bold uppercase tracking-wider text-brand-gray-dark mb-1.5;
+  }
+
+  /* Section Container */
+  .section-container {
+    @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8;
+  }
+}
+
+/* ========== MARQUEE TICKER ========== */
+.marquee-container {
+  overflow: hidden;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.marquee-content {
+  display: inline-flex;
+  animation: marquee 30s linear infinite;
+}
+
+.marquee-content:hover {
+  animation-play-state: paused;
+}
+
+@keyframes marquee {
+  0% { transform: translateX(0%); }
+  100% { transform: translateX(-50%); }
+}
+
+/* ========== SCROLL REVEAL SYSTEM ========== */
+.reveal {
+  opacity: 0;
+  transform: translateY(28px);
+  transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal.revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.reveal-delay-1 { transition-delay: 0.1s; }
+.reveal-delay-2 { transition-delay: 0.2s; }
+.reveal-delay-3 { transition-delay: 0.3s; }
+.reveal-delay-4 { transition-delay: 0.4s; }
+
+/* ========== SCROLLBAR ========== */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F7F7F7;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D1D5DB;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9CA3AF;
+}
+
+/* ========== LEAFLET MAP OVERRIDES ========== */
+.leaflet-container {
+  font-family: 'Plus Jakarta Sans', sans-serif !important;
+  z-index: 1;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 16px !important;
+  box-shadow: 0 8px 30px -6px rgba(0, 0, 0, 0.15) !important;
+  border: 1px solid #E5E7EB !important;
+}
+
+.leaflet-popup-content {
+  margin: 12px 16px !important;
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+}
+
+.leaflet-popup-tip {
+  box-shadow: none !important;
+}

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <defs>
+    <!-- Outer Rim Accent Gradient -->
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047" stop-opacity="0.4" />
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0.15" />
+    </linearGradient>
+
+    <!-- Vibrant Signature Gold / Amber Wing Gradient -->
+    <linearGradient id="amberFacet" x1="50%" y1="18%" x2="80%" y2="82%">
+      <stop offset="0%" stop-color="#FDE047" />
+      <stop offset="45%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+
+    <!-- Crisp Modern White / Platinum Wing Gradient -->
+    <linearGradient id="whiteFacet" x1="50%" y1="18%" x2="20%" y2="82%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="80%" stop-color="#F1F5F9" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+
+    <!-- Ambient Shadow for Geometric Depth -->
+    <filter id="badgeGlow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#F59E0B" flood-opacity="0.12" />
+    </filter>
+  </defs>
+
+  <!-- Clean Obsidian Container Badge (Modern Squircle) -->
+  <rect width="100" height="100" rx="28" fill="#0A0A0A" />
+  <rect width="98" height="98" x="1" y="1" rx="27" stroke="url(#rimGrad)" stroke-width="1.5" />
+
+  <!-- The CampusSync Waypoint Beacon -->
+  <!-- Left Wing (Crisp Pure Platinum) -->
+  <path 
+    d="M50 18 C 34 18, 24 31, 24 45 C 24 61, 46 80, 50 85 L 50 18 Z" 
+    fill="url(#whiteFacet)" 
+  />
+
+  <!-- Right Wing (Signature Campus Gold) -->
+  <path 
+    d="M50 18 C 66 18, 76 31, 76 45 C 76 61, 54 80, 50 85 L 50 18 Z" 
+    fill="url(#amberFacet)" 
+  />
+
+  <!-- High-Precision Center Cutout (Obsidian Well) -->
+  <circle cx="50" cy="44" r="12" fill="#0A0A0A" />
+
+  <!-- Navigational GPS Coordinate Core (White Beacon + Gold Sync Node) -->
+  <circle cx="50" cy="44" r="5.5" fill="#FFFFFF" />
+  <circle cx="50" cy="44" r="2.5" fill="#F59E0B" />
+</svg>
