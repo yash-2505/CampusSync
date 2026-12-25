@@ -176,6 +176,10 @@ cd frontend && npm run build
 
 ## 9. Change Log
 
+### 2026-12-25 — Pending-Approval Login Banner & Local Account Credential Rotation
+- Added explicit status codes (`ACCOUNT_PENDING`, `ACCOUNT_REJECTED`, `ACCOUNT_SUSPENDED`) to `login` `403` responses in `backend/controllers/authController.js` and rendered a distinct amber **Approval Pending** banner (`Clock` icon + `role="alert"`) in `frontend/src/pages/Login.jsx` so pending verified users see a clear message instead of a generic error.
+- Rotated emails and bcrypt passwords (12 rounds, strong policy) for the 6 local active accounts in gitignored `backend/campussync.sqlite` (no real emails/passwords committed), cleared stale `failed_login_attempts` / expired `locked_until`, and verified all 6 active logins plus pending-approval rejection.
+
 ### 2026-12-25 — Disposable-Email Blocker & Supported Email Provider Notice
 - Added `disposable-email-domains` (zero-cost OSS) to `backend/package.json` and `isDisposableEmail()` in `backend/utils/validation.js`, rejecting disposable/temporary domains and subdomains in `registerSchema` while allowing legitimate providers (`Gmail`, `Yahoo`, `Outlook`, `iCloud`, `Proton`, `Zoho`, and university emails).
 - Added a supported-providers helper line under the email field and a subtle Spam/Junk hint under the OTP field in `frontend/src/pages/Register.jsx`.

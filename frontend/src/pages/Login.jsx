@@ -10,7 +10,8 @@ import {
   ShieldCheck,
   Eye,
   EyeOff,
-  Check
+  Check,
+  Clock
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
@@ -26,6 +27,7 @@ export const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [pendingMessage, setPendingMessage] = useState('');
   const [infoMessage, setInfoMessage] = useState(() => location.state?.infoMessage || '');
 
   // Email verification modal (triggered if user tries to sign in before verifying OTP)
@@ -59,6 +61,7 @@ export const Login = () => {
     e.preventDefault();
     setLoading(true);
     setErrorMessage('');
+    setPendingMessage('');
     setInfoMessage('');
     try {
       const res = await apiFetch('/api/auth/login', {
@@ -78,6 +81,8 @@ export const Login = () => {
         setVerifyOtp('');
         setShowVerifyModal(true);
         setErrorMessage(data.error || 'Please verify your email first.');
+      } else if (data.code === 'ACCOUNT_PENDING') {
+        setPendingMessage(data.error || 'Your account is pending approval.');
       } else {
         setErrorMessage(data.error || 'Invalid email or password');
       }
@@ -236,13 +241,23 @@ export const Login = () => {
             </div>
 
             {infoMessage && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+              <div role="status" className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
                 {infoMessage}
               </div>
             )}
 
+            {pendingMessage && (
+              <div role="alert" className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold flex items-start gap-2.5">
+                <Clock size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold">Approval Pending</div>
+                  <div className="font-medium text-amber-800 mt-0.5">{pendingMessage}</div>
+                </div>
+              </div>
+            )}
+
             {errorMessage && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+              <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
                 {errorMessage}
               </div>
             )}

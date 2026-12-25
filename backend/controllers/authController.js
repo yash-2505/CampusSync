@@ -483,12 +483,16 @@ const login = async (req, res) => {
       });
     }
     if (user.Status === 'Suspended') {
-      return res.status(403).json({ error: 'Account suspended. Contact Campus Admin.' });
+      return res.status(403).json({
+        error: 'Account suspended. Contact Campus Admin.',
+        code: 'ACCOUNT_SUSPENDED'
+      });
     }
     if (user.Status === 'Rejected') {
       const requestedRole = user.Role?.Role_name || 'user';
       return res.status(403).json({
-        error: `Your request as ${requestedRole} has been denied.${user.rejection_reason ? ` Reason: ${user.rejection_reason}` : ''}`
+        error: `Your request as ${requestedRole} has been denied.${user.rejection_reason ? ` Reason: ${user.rejection_reason}` : ''}`,
+        code: 'ACCOUNT_REJECTED'
       });
     }
     if (user.Status === 'Pending') {
@@ -496,7 +500,10 @@ const login = async (req, res) => {
         user.Role?.Role_name === 'Student'
           ? 'Your account is pending Faculty/Staff (or Admin) approval.'
           : 'Your account is pending Campus Admin approval.';
-      return res.status(403).json({ error: pendingMsg });
+      return res.status(403).json({
+        error: pendingMsg,
+        code: 'ACCOUNT_PENDING'
+      });
     }
 
     user.failed_login_attempts = 0;
