@@ -25,7 +25,7 @@
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Backend (`backend/`)** | Node.js (CommonJS), Express 5 (`^5.2.1`), Sequelize 6 (`^6.37.8`), SQLite (`sqlite3@^6.0.1`), Socket.io (`^4.8.3`), `jsonwebtoken`, `bcryptjs`, `nodemailer`, `qrcode`, `zod`, `helmet`, `compression`, `cookie-parser`, `express-rate-limit`, `cors`, `dotenv` |
+| **Backend (`backend/`)** | Node.js (CommonJS), Express 5 (`^5.2.1`), Sequelize 6 (`^6.37.8`), SQLite (`sqlite3@^6.0.1`), Socket.io (`^4.8.3`), `jsonwebtoken`, `bcryptjs`, `nodemailer`, `qrcode`, `zod`, `disposable-email-domains`, `helmet`, `compression`, `cookie-parser`, `express-rate-limit`, `cors`, `dotenv` |
 | **Frontend (`frontend/`)** | React 19 (`^19.2.8`), Vite 8 (`^8.3.0`), Tailwind CSS 3, React Router 7, Leaflet + React-Leaflet (`^1.9.4` / `^5.0.0`), `socket.io-client`, `gsap`, `lucide-react`, `canvas-confetti`, `oxlint` |
 | **Local Ports** | Frontend: `http://localhost:5173` · Backend API & Socket.io: `http://localhost:5000` |
 | **Local Data** | `backend/campussync.sqlite` (gitignored; WAL mode + `PRAGMA foreign_keys = ON`) |
@@ -125,11 +125,12 @@ CampusSync/
 3. **2-key sessions:** 15-min access JWT stored **only in React memory** (`frontend/src/lib/api.js`) + `HttpOnly; SameSite=Lax; Path=/api/auth` refresh cookie stored as SHA-256 hash. Refresh rotates the cookie inside a transaction; replaying a rotated cookie revokes the entire `family_id`. Cookie endpoints (`/refresh`, `/logout`) enforce `Origin`/`Referer` allowlist + `X-Requested-With: CampusSync`.
 4. **Instant revocation:** Incrementing `User.token_version` (password change, password reset, logout-all, suspension, rejection) invalidates all issued access JWTs immediately in `middleware/auth.js`.
 5. **Indian phone validation:** Both frontend and backend require 10-digit Indian mobile numbers starting with `6`, `7`, `8`, or `9` (accepting optional `+91`, `91`, `0`, spaces/hyphens), normalized to `+91XXXXXXXXXX`.
-6. **Password policy:** Min 10 characters, uppercase, lowercase, digit, blocks common weak passwords (`password123`, etc.).
-7. **Account protection:** `Rejected` accounts cannot be overwritten by anonymous re-registration (`409`); login locks for 15 min after 5 bad attempts; OTPs lock/discard after 5 bad guesses; `forgot-password` and `resend-verification` return normalized responses to avoid email enumeration.
-8. **RBAC fail-closed:** Missing `Admin` profile row denies privileged event approval / facility edits (`403`). `Faculty/Staff` only see `Pending` verified `Student` accounts (`Phone` omitted) and can only move `Pending -> Active | Rejected`. Admin rows cannot be deleted via `DELETE /api/users/:id`.
-9. **Socket.io auth:** `io.use` verifies access JWT, `token_version`, `Status === 'Active'`, and `email_verified === true`, and denies `Visitor`. `shareLocation` / `stopSharing` bind strictly to `socket.data.user.id` (ignoring client-supplied `User_id`).
-10. **Runtime SQLite integrity:** `PRAGMA foreign_keys = ON` and `PRAGMA journal_mode = WAL` run via Sequelize `pool.afterCreate`.
+6. **Email provider policy & disposable blocker:** All legitimate email providers work (`Gmail`, `Yahoo`, `Outlook`, `iCloud`, `Proton`, `Zoho`, university domains) when `ALLOWED_CAMPUS_DOMAINS` is blank; `registerSchema` blocks 121k+ disposable/temporary email domains (including subdomains) via `disposable-email-domains`.
+7. **Password policy:** Min 10 characters, uppercase, lowercase, digit, blocks common weak passwords (`password123`, etc.).
+8. **Account protection:** `Rejected` accounts cannot be overwritten by anonymous re-registration (`409`); login locks for 15 min after 5 bad attempts; OTPs lock/discard after 5 bad guesses; `forgot-password` and `resend-verification` return normalized responses to avoid email enumeration.
+9. **RBAC fail-closed:** Missing `Admin` profile row denies privileged event approval / facility edits (`403`). `Faculty/Staff` only see `Pending` verified `Student` accounts (`Phone` omitted) and can only move `Pending -> Active | Rejected`. Admin rows cannot be deleted via `DELETE /api/users/:id`.
+10. **Socket.io auth:** `io.use` verifies access JWT, `token_version`, `Status === 'Active'`, and `email_verified === true`, and denies `Visitor`. `shareLocation` / `stopSharing` bind strictly to `socket.data.user.id` (ignoring client-supplied `User_id`).
+11. **Runtime SQLite integrity:** `PRAGMA foreign_keys = ON` and `PRAGMA journal_mode = WAL` run via Sequelize `pool.afterCreate`.
 
 ---
 
@@ -174,6 +175,10 @@ cd frontend && npm run build
 ---
 
 ## 9. Change Log
+
+### 2026-12-25 — Disposable-Email Blocker & Supported Email Provider Notice
+- Added `disposable-email-domains` (zero-cost OSS) to `backend/package.json` and `isDisposableEmail()` in `backend/utils/validation.js`, rejecting disposable/temporary domains and subdomains in `registerSchema` while allowing legitimate providers (`Gmail`, `Yahoo`, `Outlook`, `iCloud`, `Proton`, `Zoho`, and university emails).
+- Added a supported-providers helper line under the email field and a subtle Spam/Junk hint under the OTP field in `frontend/src/pages/Register.jsx`.
 
 ### 2026-12-25 — Clean OTP Screen Copy & Restart Stale Backend
 - Removed the verbose notice box and shortened `CANCEL REGISTRATION (DISCARD DETAILS)` to `CANCEL REGISTRATION` in `frontend/src/pages/Register.jsx` for a cleaner, more minimal OTP screen.

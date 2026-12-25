@@ -1,4 +1,23 @@
 const { z } = require('zod');
+const disposableDomains = require('disposable-email-domains');
+
+const DISPOSABLE_EMAIL_DOMAINS = new Set(disposableDomains);
+
+/**
+ * Checks whether an email address belongs to a known disposable/temporary domain,
+ * including subdomains (e.g. foo.mailinator.com).
+ */
+function isDisposableEmail(email) {
+  if (typeof email !== 'string') return false;
+  const parts = email.trim().toLowerCase().split('@');
+  if (parts.length !== 2) return false;
+  const labels = parts[1].split('.').filter(Boolean);
+  for (let i = 0; i <= labels.length - 2; i += 1) {
+    const candidate = labels.slice(i).join('.');
+    if (DISPOSABLE_EMAIL_DOMAINS.has(candidate)) return true;
+  }
+  return false;
+}
 
 const COMMON_WEAK_PASSWORDS = new Set([
   'password123',
@@ -59,7 +78,9 @@ const PUBLIC_REGISTER_ROLES = ['Student', 'Club Organizer', 'Faculty/Staff', 'Vi
 const registerSchema = z
   .object({
     Name: z.string().trim().min(2, 'Full name must be at least 2 characters').max(100),
-    Email: emailSchema,
+    Email: emailSchema.refine((val) => !isDisposableEmail(val), {
+      message: 'Temporary or disposable email addresses are not allowed. Use Gmail, Yahoo, Outlook, iCloud, Zoho, or your university email.'
+    }),
     Password: strongPasswordSchema,
     Role_name: z.enum(PUBLIC_REGISTER_ROLES, {
       errorMap: () => ({ message: 'Select a valid campus role' })
@@ -161,6 +182,7 @@ module.exports = {
   PUBLIC_REGISTER_ROLES,
   normalizeIndianPhone,
   isValidIndianPhone,
+  isDisposableEmail,
   strongPasswordSchema,
   registerSchema,
   loginSchema,

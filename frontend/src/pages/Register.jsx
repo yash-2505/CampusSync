@@ -249,6 +249,9 @@ const Register = () => {
                 placeholder="000000"
                 className="input-dbtm font-mono text-center text-xl tracking-[0.45em]"
               />
+              <p className="mt-1.5 text-[10px] text-brand-gray font-medium text-center">
+                Didn&apos;t see the email? Check your Spam or Junk folder.
+              </p>
             </div>
 
             <button type="submit" disabled={loading || otp.length !== 6} className="btn-pill-yellow w-full justify-center cursor-pointer disabled:opacity-50">
@@ -315,6 +318,9 @@ const Register = () => {
                   className="input-dbtm pl-10"
                 />
               </div>
+              <p className="mt-1 text-[10px] text-brand-gray font-medium">
+                Accepts Gmail, Yahoo, Outlook, iCloud, Proton, Zoho, and university emails (no temporary/disposable addresses).
+              </p>
             </div>
 
             <div>
