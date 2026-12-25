@@ -237,10 +237,6 @@ const Register = () => {
               </div>
             )}
 
-            <div className="p-3 rounded-xl bg-brand-off-white border border-brand-gray-light text-[11px] text-brand-gray font-medium">
-              Your account is <strong className="text-brand-black">not created</strong> until this code is verified. Entered the wrong email or details? Cancel below to discard everything immediately.
-            </div>
-
             <div>
               <label className="label-dbtm">6-Digit Email OTP</label>
               <input
@@ -265,7 +261,7 @@ const Register = () => {
               onClick={handleCancelRegistration}
               className="btn-pill-outline w-full justify-center text-red-600 border-red-200 hover:bg-red-50 inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Trash2 size={13} /> CANCEL REGISTRATION (DISCARD DETAILS)
+              <Trash2 size={13} /> CANCEL REGISTRATION
             </button>
 
             <div className="flex items-center justify-between text-xs pt-1">

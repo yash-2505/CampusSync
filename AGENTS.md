@@ -175,6 +175,10 @@ cd frontend && npm run build
 
 ## 9. Change Log
 
+### 2026-12-25 — Clean OTP Screen Copy & Restart Stale Backend
+- Removed the verbose notice box and shortened `CANCEL REGISTRATION (DISCARD DETAILS)` to `CANCEL REGISTRATION` in `frontend/src/pages/Register.jsx` for a cleaner, more minimal OTP screen.
+- Confirmed `"Check the backend terminal log (configure Gmail App Password in backend/.env to deliver real emails)."` has 0 occurrences in the repo; restarted stale backend process (`PID 16272`, started before `.env` SMTP setup) so the live server loads `backend/.env` Gmail SMTP and `Pending_Registrations` routes.
+
 ### 2026-12-25 — Pending Registration Staging, Cancel Flow, Repo Cleanup & Documentation
 - Added `backend/models/PendingRegistration.js` (`Pending_Registrations` table, 15-min TTL, auto-purge on boot/interval/auth calls). Updated `backend/controllers/authController.js`, `backend/routes/authRoutes.js`, `backend/utils/validation.js`, `backend/index.js`, `frontend/src/lib/api.js`, and `frontend/src/pages/Register.jsx` so unverified signups **never** enter `Users` until email OTP succeeds, and added **`POST /api/auth/cancel-registration`** + **Cancel Registration** & **Edit details** UI buttons.
 - Removed the dev terminal log hint text from `register` API responses and cleaned `backend/utils/mailer.js` fallback logging.
