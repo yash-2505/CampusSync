@@ -48,7 +48,7 @@ const getCategories = async (req, res) => {
 
 const addCategory = async (req, res) => {
   try {
-    if (req.user.Admin && !req.user.Admin.can_modify_facilities) {
+    if (!req.user.Admin || !req.user.Admin.can_modify_facilities) {
       return res.status(403).json({ error: 'Admin does not have facility modification privilege' });
     }
     const { Category_name, Icon_marker, Description } = req.body;
@@ -95,7 +95,7 @@ const getLocations = async (req, res) => {
 
 const addLocation = async (req, res) => {
   try {
-    if (req.user.Admin && !req.user.Admin.can_modify_facilities) {
+    if (!req.user.Admin || !req.user.Admin.can_modify_facilities) {
       return res.status(403).json({ error: 'Admin does not have facility modification privilege' });
     }
     const { Category_id, Name, Building_name, Floor_level, Latitude, Longitude, Details_popup } = req.body;
@@ -125,7 +125,7 @@ const addLocation = async (req, res) => {
 
 const updateLocation = async (req, res) => {
   try {
-    if (req.user.Admin && !req.user.Admin.can_modify_facilities) {
+    if (!req.user.Admin || !req.user.Admin.can_modify_facilities) {
       return res.status(403).json({ error: 'Admin does not have facility modification privilege' });
     }
     const { id } = req.params;
@@ -155,7 +155,7 @@ const updateLocation = async (req, res) => {
 
 const deleteLocation = async (req, res) => {
   try {
-    if (req.user.Admin && !req.user.Admin.can_modify_facilities) {
+    if (!req.user.Admin || !req.user.Admin.can_modify_facilities) {
       return res.status(403).json({ error: 'Admin does not have facility modification privilege' });
     }
     const { id } = req.params;

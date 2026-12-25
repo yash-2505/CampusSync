@@ -19,6 +19,10 @@ const P2PLocation = require('./models/P2PLocation');
 const Announcement = require('./models/Announcement');
 
 async function seed() {
+  if (process.env.NODE_ENV === 'production' || !process.argv.includes('--confirm-dev-seed')) {
+    console.error('Refusing to reset database. Run only in non-production with: node seed.js --confirm-dev-seed');
+    process.exit(1);
+  }
   try {
     console.log('Syncing database schema...');
     await sequelize.query('PRAGMA foreign_keys = OFF;');
@@ -37,64 +41,77 @@ async function seed() {
     ]);
     const [adminRole, studentRole, organizerRole, facultyRole] = roles;
 
-    // 2. Seed Users (6 IT Team Members — no enrollment numbers, no guest visitor account)
+    // 2. Seed Users (development/staging fixtures only — set SEED_DEMO_PASSWORD or use strong dev password)
     console.log('Seeding Users...');
-    const passwordHash = await bcrypt.hash('password123', 10);
+    const seedPassword = process.env.SEED_DEMO_PASSWORD || 'CampusSync#2026';
+    const passwordHash = await bcrypt.hash(seedPassword, 12);
 
     const users = await User.bulkCreate([
       {
         Role_id: studentRole.Role_id,
-        College_id: null,
-        Name: 'Bansi Gothi',
-        Email: 'bansi.gothi@campus.edu',
+        College_id: 'AU-STU-001',
+        Name: 'Sample Student One',
+        Email: 'student1@campus.local',
         Password: passwordHash,
-        Phone: '+91-98765-01081',
-        Status: 'Active'
+        Phone: '+919876501081',
+        Status: 'Active',
+        email_verified: true,
+        email_verified_at: new Date()
       },
       {
         Role_id: organizerRole.Role_id,
-        College_id: null,
-        Name: 'Yash Rudani',
-        Email: 'yash.rudani@campus.edu',
+        College_id: 'AU-ORG-001',
+        Name: 'Sample Club Organizer',
+        Email: 'organizer@campus.local',
         Password: passwordHash,
-        Phone: '+91-98765-01067',
-        Status: 'Active'
+        Phone: '+919876501067',
+        Status: 'Active',
+        email_verified: true,
+        email_verified_at: new Date()
       },
       {
         Role_id: facultyRole.Role_id,
-        College_id: null,
-        Name: 'Sifan Halai',
-        Email: 'sifan.halai@campus.edu',
+        College_id: 'AU-FAC-001',
+        Name: 'Sample Faculty Member',
+        Email: 'faculty@campus.local',
         Password: passwordHash,
-        Phone: '+91-98765-01070',
-        Status: 'Active'
+        Phone: '+919876501070',
+        Status: 'Active',
+        email_verified: true,
+        email_verified_at: new Date()
       },
       {
         Role_id: adminRole.Role_id,
-        College_id: null,
-        Name: 'Dhairya Ailani',
-        Email: 'dhairya.ailani@campus.edu',
+        College_id: 'AU-ADM-001',
+        Name: 'Campus System Admin',
+        Email: 'admin@campus.local',
         Password: passwordHash,
-        Phone: '+91-98765-01086',
-        Status: 'Active'
+        Phone: '+919876501086',
+        Status: 'Active',
+        email_verified: true,
+        email_verified_at: new Date()
       },
       {
         Role_id: studentRole.Role_id,
-        College_id: null,
-        Name: 'Jeet Raiyani',
-        Email: 'jeet.raiyani@campus.edu',
+        College_id: 'AU-STU-002',
+        Name: 'Sample Student Two',
+        Email: 'student2@campus.local',
         Password: passwordHash,
-        Phone: '+91-98765-01054',
-        Status: 'Active'
+        Phone: '+919876501054',
+        Status: 'Active',
+        email_verified: true,
+        email_verified_at: new Date()
       },
       {
         Role_id: studentRole.Role_id,
-        College_id: null,
-        Name: 'Dhairya Patel',
-        Email: 'dhairya.patel@campus.edu',
+        College_id: 'AU-STU-003',
+        Name: 'Sample Student Three',
+        Email: 'student3@campus.local',
         Password: passwordHash,
-        Phone: '+91-98765-01075',
-        Status: 'Active'
+        Phone: '+919876501075',
+        Status: 'Active',
+        email_verified: true,
+        email_verified_at: new Date()
       }
     ]);
     const [studentUser, organizerUser, facultyUser, adminUser, jeetUser, dhairyaPatelUser] = users;

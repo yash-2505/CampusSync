@@ -10,20 +10,32 @@ import Register from './pages/Register';
 import AdminDashboard from './pages/AdminDashboard';
 import ManagePortal from './pages/ManagePortal';
 import VerifyPass from './pages/VerifyPass';
+import AccountPage from './pages/AccountPage';
 import CursorGrid from './components/ui/CursorGrid';
 import ClickSpark from './components/ui/ClickSpark';
 import { useAuth } from './context/AuthContext';
 import { ArrowLeft, ShieldCheck, ClipboardList, Lock } from 'lucide-react';
 
+function AuthLoadingScreen() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-brand-off-white text-brand-black">
+      <div className="text-center space-y-3">
+        <div className="w-10 h-10 rounded-full border-4 border-brand-yellow border-t-brand-black animate-spin mx-auto" />
+        <div className="text-xs font-semibold text-brand-gray">Restoring session...</div>
+      </div>
+    </div>
+  );
+}
+
 function AccessDenied({ requiredRole }) {
   return (
-    <div className="max-w-md mx-auto mt-16 p-8 rounded-2xl bg-white border border-brand-gray-light shadow-card text-center space-y-4">
+    <div className="max-w-md mx-auto mt-24 p-8 rounded-2xl bg-white border border-brand-gray-light shadow-card text-center space-y-4">
       <div className="w-12 h-12 rounded-full bg-brand-yellow mx-auto flex items-center justify-center text-brand-black">
         <Lock size={20} />
       </div>
       <h2 className="heading-display text-2xl text-brand-black">ACCESS RESTRICTED</h2>
       <p className="text-xs text-brand-gray font-medium">
-        This portal requires a <strong>{requiredRole}</strong> session. Sign in with an authorized account to continue.
+        This page requires a <strong>{requiredRole}</strong> session. Sign in with an authorized account to continue.
       </p>
       <div className="flex justify-center gap-3 pt-2">
         <Link to="/login" className="btn-pill-yellow btn-pill-sm">SIGN IN</Link>
@@ -33,13 +45,27 @@ function AccessDenied({ requiredRole }) {
   );
 }
 
+function NotFound() {
+  return (
+    <div className="max-w-md mx-auto pt-36 pb-20 px-4 text-center space-y-4">
+      <div className="heading-display text-6xl text-brand-black">404</div>
+      <p className="text-sm text-brand-gray">The page you requested does not exist on CampusSync.</p>
+      <Link to="/" className="btn-pill-yellow inline-flex">RETURN HOME</Link>
+    </div>
+  );
+}
+
 function App() {
-  const { user } = useAuth();
+  const { user, authLoading } = useAuth();
   const location = useLocation();
   const isAuthRoute = location.pathname === '/login' || location.pathname === '/register';
   const isMapRoute = location.pathname === '/map';
   const isAdminRoute = location.pathname === '/admin';
   const isManageRoute = location.pathname === '/manage';
+
+  if (authLoading && (isAdminRoute || isManageRoute || location.pathname === '/account')) {
+    return <AuthLoadingScreen />;
+  }
 
   if (isAuthRoute) {
     return (
@@ -135,7 +161,11 @@ function App() {
               <Route path="/events" element={<Events />} />
               <Route path="/map" element={<MapPage />} />
               <Route path="/verify" element={<VerifyPass />} />
-              <Route path="*" element={<Dashboard />} />
+              <Route
+                path="/account"
+                element={user ? <AccountPage /> : <AccessDenied requiredRole="Authenticated" />}
+              />
+              <Route path="*" element={<NotFound />} />
             </Routes>
           </main>
 

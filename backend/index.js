@@ -1,106 +1,174 @@
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
+const compression = require('compression');
+const cookieParser = require('cookie-parser');
+const rateLimit = require('express-rate-limit');
 const http = require('http');
 const { Server } = require('socket.io');
+
+const env = require('./config/env');
 const sequelize = require('./config/database');
+const { runMigrations } = require('./config/migrations');
+const { resolveUserFromToken } = require('./middleware/auth');
 
-// Register all Sequelize models
-const Role = require('./models/Role');
-const User = require('./models/User');
-const Admin = require('./models/Admin');
-const PasswordReset = require('./models/PasswordReset');
-const LocationCategory = require('./models/LocationCategory');
-const CampusLocation = require('./models/CampusLocation');
-const Club = require('./models/Club');
-const Event = require('./models/Event');
-const EventTicket = require('./models/EventTicket');
-const TurnstileAuditLog = require('./models/TurnstileAuditLog');
-const MapPathNode = require('./models/MapPathNode');
-const MapPathEdge = require('./models/MapPathEdge');
+// Register all Sequelize models before running migrations
+require('./models/Role');
+require('./models/User');
+require('./models/Admin');
+require('./models/PasswordReset');
+require('./models/RefreshToken');
+require('./models/EmailVerification');
+require('./models/PendingRegistration');
+require('./models/LocationCategory');
+require('./models/CampusLocation');
+require('./models/Club');
+require('./models/Event');
+require('./models/EventTicket');
+require('./models/TurnstileAuditLog');
+require('./models/MapPathNode');
+require('./models/MapPathEdge');
 const UserLiveLocation = require('./models/UserLiveLocation');
-const P2PLocation = require('./models/P2PLocation');
-const Announcement = require('./models/Announcement');
-
-require('dotenv').config();
+require('./models/P2PLocation');
+require('./models/Announcement');
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+app.set('trust proxy', env.IS_PROD ? 1 : 0);
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    const normalized = origin.replace(/\/+$/, '');
+    if (env.CORS_ORIGINS.includes(normalized)) return callback(null, true);
+    return callback(new Error(`CORS blocked origin: ${origin}`));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-Requested-With']
+};
 
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*',
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
+    origin: env.CORS_ORIGINS,
+    credentials: true,
+    methods: ['GET', 'POST']
   }
 });
 
 app.set('io', io);
 
-// Middleware
-app.use(cors());
-app.use(express.json());
+// Security & utility middleware
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(compression());
+app.use(cors(corsOptions));
+app.use(cookieParser());
+app.use(express.json({ limit: '100kb' }));
 
-// Socket.io Real-Time P2P Engine
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please slow down and try again shortly.' }
+});
+app.use('/api', apiLimiter);
+
+// Authenticated Socket.io handshake (rejects missing/expired/revoked tokens)
+io.use(async (socket, next) => {
+  try {
+    const token = socket.handshake.auth?.token;
+    if (!token || typeof token !== 'string') {
+      return next(new Error('Authentication required'));
+    }
+    const user = await resolveUserFromToken(token);
+    if (!user || user.Status !== 'Active' || !user.email_verified) {
+      return next(new Error('Invalid or inactive session'));
+    }
+    if (user.Role?.Role_name === 'Visitor') {
+      return next(new Error('Peer Radar is restricted to campus members'));
+    }
+    socket.data.user = {
+      id: user.User_id,
+      name: user.Name,
+      collegeId: user.College_id,
+      role: user.Role?.Role_name || 'Student'
+    };
+    return next();
+  } catch {
+    return next(new Error('Invalid authentication token'));
+  }
+});
+
+// Socket.io Real-Time P2P Engine (never trusts client-supplied User_id)
 io.on('connection', (socket) => {
+  const authedUser = socket.data.user;
+  socket.join(`user:${authedUser.id}`);
+
   socket.on('shareLocation', async (data) => {
-    if (!data || !data.User_id) return;
+    if (!data || data.Latitude === undefined || data.Longitude === undefined) return;
+    const lat = Number(data.Latitude);
+    const lng = Number(data.Longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
+
     try {
-      await UserLiveLocation.update(
-        {
-          Latitude: Number(data.Latitude),
-          Longitude: Number(data.Longitude),
-          floor_level: data.floor_level || 'Ground Floor',
-          status_activity: data.status_activity || 'On Campus',
-          is_sharing: true,
-          last_ping_time: new Date()
-        },
-        { where: { User_id: data.User_id } }
-      );
-      io.emit('peerLocationUpdate', data);
+      const existing = await UserLiveLocation.findOne({ where: { User_id: authedUser.id } });
+      if (!existing || !existing.is_sharing) return;
+
+      await existing.update({
+        Latitude: lat,
+        Longitude: lng,
+        floor_level: String(data.floor_level || existing.floor_level || 'Ground Floor').slice(0, 20),
+        status_activity: String(data.status_activity || existing.status_activity || 'On Campus').slice(0, 100),
+        last_ping_time: new Date()
+      });
+
+      io.emit('peerLocationUpdate', {
+        location_ping_id: existing.location_ping_id,
+        User_id: authedUser.id,
+        Latitude: lat,
+        Longitude: lng,
+        floor_level: existing.floor_level,
+        status_activity: existing.status_activity,
+        is_sharing: true,
+        last_ping_time: existing.last_ping_time,
+        User: {
+          User_id: authedUser.id,
+          Name: authedUser.name,
+          College_id: authedUser.collegeId,
+          Role: { Role_name: authedUser.role }
+        }
+      });
     } catch (err) {
       console.error('Socket shareLocation error:', err.message);
     }
   });
 
-  socket.on('stopSharing', async (data) => {
-    if (!data || !data.User_id) return;
+  socket.on('stopSharing', async () => {
     try {
       await UserLiveLocation.update(
         { is_sharing: false },
-        { where: { User_id: data.User_id } }
+        { where: { User_id: authedUser.id } }
       );
-      io.emit('peerLocationStopped', { User_id: data.User_id });
+      io.emit('peerLocationStopped', { User_id: authedUser.id });
     } catch (err) {
       console.error('Socket stopSharing error:', err.message);
     }
   });
 });
 
-// Database synchronization and seed basic roles
-sequelize.sync().then(async () => {
-  console.log('SQLite Database connected and models synchronized.');
-
-  const roles = [
-    { Role_name: 'Admin', Description: 'System Administrator' },
-    { Role_name: 'Student', Description: 'Regular Student' },
-    { Role_name: 'Club Organizer', Description: 'Organizes club events' },
-    { Role_name: 'Faculty/Staff', Description: 'University Staff' },
-    { Role_name: 'Visitor', Description: 'Guest user' }
-  ];
-
-  for (const role of roles) {
-    await Role.findOrCreate({
-      where: { Role_name: role.Role_name },
-      defaults: role
-    });
-  }
-}).catch((err) => {
-  console.error('Error connecting to the database:', err);
+// Health routes
+app.get('/', (_req, res) => {
+  res.json({ status: 'ok', service: 'CampusSync API', env: env.NODE_ENV });
 });
 
-// Basic health route
-app.get('/', (req, res) => {
-  res.json({ status: 'ok', service: 'CampusSync API', database: 'SQLite' });
+app.get('/healthz', async (_req, res) => {
+  try {
+    await sequelize.query('SELECT 1;');
+    res.json({ status: 'healthy', database: 'connected' });
+  } catch {
+    res.status(503).json({ status: 'unhealthy', database: 'disconnected' });
+  }
 });
 
 // API Routes
@@ -112,7 +180,38 @@ app.use('/api/events', require('./routes/eventRoutes'));
 app.use('/api/p2p', require('./routes/p2pRoutes'));
 app.use('/api/announcements', require('./routes/announcementRoutes'));
 
-// Start server
-server.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+// Global JSON 404 handler
+app.use((req, res) => {
+  res.status(404).json({ error: `Route not found: ${req.method} ${req.originalUrl}` });
 });
+
+// Global Express error handler (never leaks stack traces to clients)
+app.use((err, _req, res, _next) => {
+  if (err && typeof err.message === 'string' && err.message.startsWith('CORS blocked origin')) {
+    return res.status(403).json({ error: 'Origin not allowed by CORS policy' });
+  }
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Malformed JSON request body' });
+  }
+  console.error('Unhandled server error:', err);
+  return res.status(err?.status || 500).json({ error: 'Internal server error' });
+});
+
+const { purgeExpiredPendingRegistrations } = require('./controllers/authController');
+
+async function start() {
+  try {
+    await runMigrations();
+    await purgeExpiredPendingRegistrations();
+    setInterval(purgeExpiredPendingRegistrations, 5 * 60 * 1000).unref();
+    console.log('SQLite database connected, foreign keys enabled, migrations applied.');
+    server.listen(env.PORT, () => {
+      console.log(`CampusSync API running on port ${env.PORT} (${env.NODE_ENV})`);
+    });
+  } catch (err) {
+    console.error('Fatal startup error:', err);
+    process.exit(1);
+  }
+}
+
+start();

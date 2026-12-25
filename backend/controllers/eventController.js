@@ -202,7 +202,7 @@ const approveEvent = async (req, res) => {
     if (!['Approved', 'Rejected', 'Pending'].includes(Approval_status)) {
       return res.status(400).json({ error: 'Approval_status must be Approved, Rejected, or Pending' });
     }
-    if (req.user.Admin && !req.user.Admin.can_approve_events) {
+    if (!req.user.Admin || !req.user.Admin.can_approve_events) {
       return res.status(403).json({ error: 'Admin does not have event approval privilege' });
     }
 

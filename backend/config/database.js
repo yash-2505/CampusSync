@@ -1,11 +1,27 @@
 const { Sequelize } = require('sequelize');
 const path = require('path');
 
-// Initialize Sequelize with SQLite
+const storagePath = process.env.SQLITE_STORAGE
+  ? path.resolve(process.env.SQLITE_STORAGE)
+  : path.join(__dirname, '..', 'campussync.sqlite');
+
 const sequelize = new Sequelize({
   dialect: 'sqlite',
-  storage: path.join(__dirname, '..', 'campussync.sqlite'),
-  logging: false, // Set to true to see SQL queries in console
+  storage: storagePath,
+  logging: false,
+  pool: {
+    max: 5,
+    min: 0,
+    idle: 10000,
+    afterCreate: (conn, done) => {
+      conn.run('PRAGMA foreign_keys = ON;', (fkErr) => {
+        if (fkErr) return done(fkErr, conn);
+        conn.run('PRAGMA journal_mode = WAL;', (walErr) => {
+          done(walErr || null, conn);
+        });
+      });
+    }
+  }
 });
 
 module.exports = sequelize;

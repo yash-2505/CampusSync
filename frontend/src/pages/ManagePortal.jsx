@@ -287,7 +287,7 @@ const ManagePortal = () => {
                 <tr>
                   <th className="py-3.5 px-6">STUDENT</th>
                   <th className="py-3.5 px-6">ROLE</th>
-                  <th className="py-3.5 px-6">PHONE</th>
+                  <th className="py-3.5 px-6">COLLEGE ID</th>
                   <th className="py-3.5 px-6">STATUS</th>
                   <th className="py-3.5 px-6 text-right">VERIFICATION</th>
                 </tr>
@@ -302,7 +302,7 @@ const ManagePortal = () => {
                       <div className="text-[11px] text-brand-gray">{s.Email}</div>
                     </td>
                     <td className="py-4 px-6 font-semibold">{s.Role?.Role_name}</td>
-                    <td className="py-4 px-6 font-mono text-[11px] text-brand-gray">{s.Phone || '—'}</td>
+                    <td className="py-4 px-6 font-mono text-[11px] text-brand-gray">{s.College_id || '—'}</td>
                     <td className="py-4 px-6">
                       <span className={`pill-badge ${
                         s.Status === 'Active' ? 'bg-green-50 text-green-700 border border-green-200' :
@@ -313,7 +313,7 @@ const ManagePortal = () => {
                       </span>
                     </td>
                     <td className="py-4 px-6 text-right space-x-2">
-                      {s.Status !== 'Active' && (
+                      {s.Status === 'Pending' && (
                         <button onClick={() => handleStudentStatus(s.User_id, 'Active')} className="btn-pill-yellow btn-pill-sm">
                           APPROVE
                         </button>
@@ -321,11 +321,6 @@ const ManagePortal = () => {
                       {s.Status === 'Pending' && (
                         <button onClick={() => handleStudentStatus(s.User_id, 'Rejected')} className="btn-pill-outline btn-pill-sm text-red-600 border-red-200 hover:bg-red-50">
                           REJECT
-                        </button>
-                      )}
-                      {s.Status === 'Active' && (
-                        <button onClick={() => handleStudentStatus(s.User_id, 'Suspended')} className="btn-pill-outline btn-pill-sm">
-                          SUSPEND
                         </button>
                       )}
                     </td>

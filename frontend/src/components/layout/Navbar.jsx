@@ -39,8 +39,8 @@ const Navbar = () => {
     return base ? base.href : location.pathname;
   }, [currentPath, location.pathname, navLinks]);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     setMobileOpen(false);
     navigate('/login');
   };
@@ -104,8 +104,8 @@ const Navbar = () => {
             {user ? (
               <div className="flex items-center gap-1.5">
                 <Link
-                  to="/login"
-                  title="Switch account"
+                  to="/account"
+                  title="Account & Security"
                   className="flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 rounded-full bg-white border border-brand-gray-light hover:border-brand-black shadow-xs transition-all group cursor-pointer"
                 >
                   <div className="w-7 h-7 rounded-full bg-brand-yellow text-brand-black flex items-center justify-center text-[11px] font-bold">
@@ -177,7 +177,7 @@ const Navbar = () => {
               )}
               {user ? (
                 <div className="flex gap-2">
-                  <Link to="/login" onClick={() => setMobileOpen(false)} className="btn-pill-outline flex-1 text-center py-2 text-xs">
+                  <Link to="/account" onClick={() => setMobileOpen(false)} className="btn-pill-outline flex-1 text-center py-2 text-xs">
                     {user.name.toUpperCase()} ({user.role})
                   </Link>
                   <button onClick={handleLogout} className="btn-pill-black py-2 px-4 text-xs">

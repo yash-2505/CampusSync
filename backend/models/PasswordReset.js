@@ -18,7 +18,16 @@ const PasswordReset = sequelize.define('PasswordReset', {
   },
   OTP_Token: {
     type: DataTypes.STRING(255),
-    allowNull: false
+    allowNull: true
+  },
+  otp_hash: {
+    type: DataTypes.STRING(128),
+    allowNull: true
+  },
+  attempts: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 0
   },
   Expiry_time: {
     type: DataTypes.DATE,
@@ -28,6 +37,10 @@ const PasswordReset = sequelize.define('PasswordReset', {
     type: DataTypes.BOOLEAN,
     allowNull: false,
     defaultValue: false
+  },
+  invalidated_at: {
+    type: DataTypes.DATE,
+    allowNull: true
   }
 }, {
   tableName: 'Password_Resets',
@@ -36,7 +49,6 @@ const PasswordReset = sequelize.define('PasswordReset', {
   updatedAt: false
 });
 
-// Associations
 User.hasMany(PasswordReset, { foreignKey: 'User_id' });
 PasswordReset.belongsTo(User, { foreignKey: 'User_id' });
 

@@ -45,6 +45,37 @@ const User = sequelize.define('User', {
     type: DataTypes.ENUM('Active', 'Suspended', 'Pending', 'Rejected'),
     allowNull: false,
     defaultValue: 'Pending'
+  },
+  email_verified: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false
+  },
+  email_verified_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  token_version: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 0
+  },
+  last_login_at: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  failed_login_attempts: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 0
+  },
+  locked_until: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  rejection_reason: {
+    type: DataTypes.STRING(255),
+    allowNull: true
   }
 }, {
   tableName: 'Users',
@@ -53,7 +84,6 @@ const User = sequelize.define('User', {
   updatedAt: false
 });
 
-// Associations
 Role.hasMany(User, { foreignKey: 'Role_id' });
 User.belongsTo(Role, { foreignKey: 'Role_id' });
 

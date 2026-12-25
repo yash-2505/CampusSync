@@ -117,7 +117,7 @@ function MapController({ center, zoom }) {
 }
 
 export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
-  const { user } = useAuth();
+  const { user, ensureFreshToken } = useAuth();
   const [locations, setLocations] = useState([]);
   const [categories, setCategories] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -193,7 +193,14 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
     };
     loadPeers();
 
-    const socket = io(API_BASE, { transports: ['websocket', 'polling'] });
+    const socket = io(API_BASE, {
+      transports: ['websocket', 'polling'],
+      withCredentials: true,
+      auth: async (cb) => {
+        const freshToken = await ensureFreshToken();
+        cb({ token: freshToken || '' });
+      }
+    });
     socket.on('peerLocationUpdate', (peer) => {
       setPeerFriends((prev) => [peer, ...prev.filter((p) => p.User_id !== peer.User_id)]);
       if (peer.User_id === user.id) setIsBroadcasting(true);
@@ -206,7 +213,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
     return () => {
       socket.disconnect();
     };
-  }, [canUsePeerRadar, user?.id]);
+  }, [canUsePeerRadar, user?.id, ensureFreshToken]);
 
   const calculateRoute = useCallback(async (startId, endId, stairFree = avoidStairs) => {
     if (!startId || !endId) return;
