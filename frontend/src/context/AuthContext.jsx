@@ -71,7 +71,7 @@ export const AuthProvider = ({ children }) => {
   const applyAuthenticatedSession = useCallback((userData, accessToken, csrfToken = null) => {
     setSessionTokens(accessToken, csrfToken);
     setUser(userData);
-    if (userData?.role === 'Student') {
+    if (userData) {
       refreshTickets();
     } else {
       setMyTickets([]);
@@ -103,9 +103,7 @@ export const AuthProvider = ({ children }) => {
         const refreshed = await refreshSessionRequest();
         if (!cancelled && refreshed?.user && refreshed?.accessToken) {
           setUser(refreshed.user);
-          if (refreshed.user.role === 'Student') {
-            refreshTickets();
-          }
+          refreshTickets();
         }
       } finally {
         if (!cancelled) setAuthLoading(false);

@@ -23,11 +23,9 @@ const Navbar = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  const showMyPasses = !user || user.role === 'Student';
-
   const navLinks = useMemo(
-    () => (showMyPasses ? [...BASE_LINKS, { label: 'MY PASSES', href: '/events?tab=my-passes' }] : BASE_LINKS),
-    [showMyPasses]
+    () => [...BASE_LINKS, { label: 'MY PASSES', href: '/events?tab=my-passes' }],
+    []
   );
 
   const currentPath = location.pathname + (location.search || '');

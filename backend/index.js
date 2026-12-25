@@ -24,6 +24,8 @@ require('./models/LocationCategory');
 require('./models/CampusLocation');
 require('./models/Club');
 require('./models/Event');
+require('./models/PaymentOrder');
+require('./models/PaymentWebhookEvent');
 require('./models/EventTicket');
 require('./models/TurnstileAuditLog');
 require('./models/MapPathNode');
@@ -63,6 +65,10 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(compression());
 app.use(cors(corsOptions));
 app.use(cookieParser());
+// Razorpay webhook MUST receive raw bytes for HMAC-SHA256 signature verification
+const { handleRazorpayWebhook, expireStaleSeatHolds } = require('./controllers/paymentController');
+app.post('/api/payments/webhook/razorpay', express.raw({ type: 'application/json', limit: '256kb' }), handleRazorpayWebhook);
+
 app.use(express.json({ limit: '100kb' }));
 
 const apiLimiter = rateLimit({
@@ -177,6 +183,7 @@ app.use('/api/users', require('./routes/userRoutes'));
 app.use('/api/clubs', require('./routes/clubRoutes'));
 app.use('/api/locations', require('./routes/locationRoutes'));
 app.use('/api/events', require('./routes/eventRoutes'));
+app.use('/api/payments', require('./routes/paymentRoutes'));
 app.use('/api/p2p', require('./routes/p2pRoutes'));
 app.use('/api/announcements', require('./routes/announcementRoutes'));
 
@@ -203,7 +210,9 @@ async function start() {
   try {
     await runMigrations();
     await purgeExpiredPendingRegistrations();
+    await expireStaleSeatHolds();
     setInterval(purgeExpiredPendingRegistrations, 5 * 60 * 1000).unref();
+    setInterval(expireStaleSeatHolds, 60 * 1000).unref();
     console.log('SQLite database connected, foreign keys enabled, migrations applied.');
     server.listen(env.PORT, () => {
       console.log(`CampusSync API running on port ${env.PORT} (${env.NODE_ENV})`);

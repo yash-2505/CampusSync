@@ -1,25 +1,34 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import {
-  CheckCircle2, XCircle, Clock, Calendar, MapPin, ShieldCheck, Ticket, Search, ArrowLeft
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Calendar,
+  MapPin,
+  ShieldCheck,
+  Ticket,
+  Search,
+  ArrowLeft,
+  Lock
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { API_BASE, apiFetch } from '../lib/api';
+import { apiFetch } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 
 const VerifyPass = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const codeFromUrl = searchParams.get('code') || '';
+  const initialQuery = searchParams.get('token') || searchParams.get('code') || '';
   const { user } = useAuth();
 
-  const [lookupInput, setLookupInput] = useState(codeFromUrl);
+  const [lookupInput, setLookupInput] = useState(initialQuery);
   const [passData, setPassData] = useState(null);
-  const [loading, setLoading] = useState(Boolean(codeFromUrl));
+  const [loading, setLoading] = useState(Boolean(initialQuery));
   const [error, setError] = useState('');
   const [admitFeedback, setAdmitFeedback] = useState(null);
 
-  const fetchVerification = useCallback(async (code) => {
-    const trimmed = (code || '').trim();
+  const fetchVerification = useCallback(async (input) => {
+    const trimmed = (input || '').trim();
     if (!trimmed) {
       setPassData(null);
       setLoading(false);
@@ -29,7 +38,10 @@ const VerifyPass = () => {
     setError('');
     setAdmitFeedback(null);
     try {
-      const res = await fetch(`${API_BASE}/api/events/verify/${encodeURIComponent(trimmed)}`);
+      const url = trimmed.startsWith('v1.')
+        ? `/api/events/verify?token=${encodeURIComponent(trimmed)}`
+        : `/api/events/verify/${encodeURIComponent(trimmed)}`;
+      const res = await apiFetch(url, {}, false);
       const data = await res.json();
       if (res.ok) {
         setPassData(data);
@@ -45,30 +57,31 @@ const VerifyPass = () => {
   }, []);
 
   useEffect(() => {
-    if (codeFromUrl) {
-      setLookupInput(codeFromUrl);
-      fetchVerification(codeFromUrl);
+    if (initialQuery) {
+      fetchVerification(initialQuery);
     }
-  }, [codeFromUrl, fetchVerification]);
+  }, [initialQuery, fetchVerification]);
 
   const handleLookup = (e) => {
     e.preventDefault();
-    if (!lookupInput.trim()) return;
-    setSearchParams({ code: lookupInput.trim() });
-    fetchVerification(lookupInput.trim());
+    const val = lookupInput.trim();
+    if (!val) return;
+    setSearchParams(val.startsWith('v1.') ? { token: val } : { code: val });
+    fetchVerification(val);
   };
 
   const handleAdmitAtGate = async () => {
-    if (!passData?.Ticket_code) return;
+    const tokenOrCode = initialQuery.startsWith('v1.') ? initialQuery : passData?.Ticket_code;
+    if (!tokenOrCode) return;
     const res = await apiFetch('/api/events/scan', {
       method: 'POST',
-      body: JSON.stringify({ ticketCode: passData.Ticket_code, gateName: 'QR Pass Verification Desk' })
+      body: JSON.stringify({ ticketCode: tokenOrCode, gateName: 'QR Pass Verification Desk' })
     });
     const data = await res.json();
     setAdmitFeedback(data);
     if (data.valid) {
       confetti({ particleCount: 70, spread: 70 });
-      fetchVerification(passData.Ticket_code);
+      fetchVerification(tokenOrCode);
     }
   };
 
@@ -91,7 +104,7 @@ const VerifyPass = () => {
               type="text"
               value={lookupInput}
               onChange={(e) => setLookupInput(e.target.value)}
-              placeholder="Enter ticket code (e.g. TKT-1-1-4821)"
+              placeholder="Paste signed QR token or ticket code (e.g. CS-...)"
               className="input-dbtm pl-9 py-2.5 text-xs font-mono"
             />
           </div>
@@ -131,23 +144,37 @@ const VerifyPass = () => {
             </div>
 
             <div className="p-6 sm:p-8 space-y-5">
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-widest text-brand-yellow mb-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[11px] font-bold uppercase tracking-widest text-brand-yellow">
                   {passData.event?.Club?.Club_name || 'Ahmedabad University'}
                 </div>
-                <h1 className="heading-display text-3xl text-white leading-tight">
-                  {passData.event?.Title}
-                </h1>
+                {passData.signatureVerified && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                    <ShieldCheck size={11} /> HMAC VERIFIED
+                  </span>
+                )}
               </div>
+
+              <h1 className="heading-display text-3xl text-white leading-tight">
+                {passData.event?.Title}
+              </h1>
 
               <div className="grid sm:grid-cols-2 gap-3 p-4 rounded-2xl bg-white/5 border border-white/10 text-xs">
                 <div>
                   <div className="text-white/40 uppercase text-[10px] font-bold">Pass Holder</div>
-                  <div className="font-bold text-sm text-white mt-0.5">{passData.attendeeName}</div>
-                  <div className="text-brand-yellow text-[11px] font-semibold">{passData.attendeeRole}</div>
+                  {passData.piiVisible ? (
+                    <>
+                      <div className="font-bold text-sm text-white mt-0.5">{passData.attendeeName}</div>
+                      <div className="text-brand-yellow text-[11px] font-semibold">{passData.attendeeRole}</div>
+                    </>
+                  ) : (
+                    <div className="flex items-center gap-1.5 text-white/60 mt-1 text-[11px]">
+                      <Lock size={12} /> Hidden on public view
+                    </div>
+                  )}
                 </div>
                 <div>
-                  <div className="text-white/40 uppercase text-[10px] font-bold">RSVP Status</div>
+                  <div className="text-white/40 uppercase text-[10px] font-bold">Pass Status</div>
                   <div className="font-bold text-sm text-white mt-0.5">{passData.RSVP_status}</div>
                   <div className="text-white/60 text-[11px]">
                     {passData.Checked_in
@@ -182,11 +209,8 @@ const VerifyPass = () => {
                 </div>
               )}
 
-              {canAdmit && passData.RSVP_status === 'Confirmed' && !passData.Checked_in && (
-                <button
-                  onClick={handleAdmitAtGate}
-                  className="btn-pill-yellow w-full justify-center cursor-pointer"
-                >
+              {canAdmit && passData.piiVisible && passData.RSVP_status === 'Confirmed' && !passData.Checked_in && (
+                <button onClick={handleAdmitAtGate} className="btn-pill-yellow w-full justify-center cursor-pointer">
                   <ShieldCheck size={15} /> MARK ADMITTED AT TURNSTILE
                 </button>
               )}

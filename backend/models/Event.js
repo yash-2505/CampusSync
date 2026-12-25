@@ -4,6 +4,14 @@ const Club = require('./Club');
 const CampusLocation = require('./CampusLocation');
 const User = require('./User');
 
+const DEFAULT_ALLOWED_ROLES = JSON.stringify([
+  'Student',
+  'Faculty/Staff',
+  'Club Organizer',
+  'Visitor',
+  'Admin'
+]);
+
 const Event = sequelize.define('Event', {
   Event_id: {
     type: DataTypes.INTEGER,
@@ -77,6 +85,53 @@ const Event = sequelize.define('Event', {
     type: DataTypes.ENUM('Pending', 'Approved', 'Rejected'),
     allowNull: false,
     defaultValue: 'Pending'
+  },
+  // Pillar 2 — Ticketing & Dual-Mode Payment Wall
+  is_paid: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false
+  },
+  ticket_price_paise: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 0
+  },
+  currency: {
+    type: DataTypes.STRING(3),
+    allowNull: false,
+    defaultValue: 'INR'
+  },
+  payment_mode: {
+    type: DataTypes.ENUM('FREE', 'RAZORPAY_TEST', 'UPI_MANUAL'),
+    allowNull: false,
+    defaultValue: 'FREE'
+  },
+  upi_vpa: {
+    type: DataTypes.STRING(100),
+    allowNull: true
+  },
+  upi_payee_name: {
+    type: DataTypes.STRING(100),
+    allowNull: true
+  },
+  upi_is_merchant: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false
+  },
+  upi_merchant_code: {
+    type: DataTypes.STRING(10),
+    allowNull: true
+  },
+  allowed_roles: {
+    type: DataTypes.TEXT,
+    allowNull: false,
+    defaultValue: DEFAULT_ALLOWED_ROLES
+  },
+  refund_policy: {
+    type: DataTypes.TEXT,
+    allowNull: true
   }
 }, {
   tableName: 'Events',
@@ -85,7 +140,6 @@ const Event = sequelize.define('Event', {
   updatedAt: false
 });
 
-// Associations
 Club.hasMany(Event, { foreignKey: 'Club_id' });
 Event.belongsTo(Club, { foreignKey: 'Club_id' });
 

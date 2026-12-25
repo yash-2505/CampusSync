@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Calendar, CheckCircle2, XCircle, Scan, Megaphone, Users, Plus, X, Trash2, Edit3
+  Calendar, CheckCircle2, XCircle, Scan, Megaphone, Users, Plus, X, Trash2, Edit3, IndianRupee
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
+import QrCameraScanner from '../components/QrCameraScanner';
+import PaymentOrdersPanel from '../components/PaymentOrdersPanel';
 
 function toDatetimeLocal(value) {
   if (!value) return '';
@@ -134,16 +136,23 @@ const ManagePortal = () => {
     if (res.ok) setAttendeesModal({ event: evt, tickets: await res.json() });
   };
 
-  const handleScan = async (e) => {
-    e.preventDefault();
+  const runScanValue = async (rawValue) => {
+    const trimmed = String(rawValue || '').trim();
+    if (!trimmed) return;
+    setScanInput(trimmed);
     const res = await apiFetch('/api/events/scan', {
       method: 'POST',
-      body: JSON.stringify({ ticketCode: scanInput.trim(), gateName })
+      body: JSON.stringify({ ticketCode: trimmed, gateName })
     });
     const data = await res.json();
     setScanResult(data);
     if (data.valid) confetti({ particleCount: 70, spread: 70 });
     fetchData();
+  };
+
+  const handleScan = async (e) => {
+    e.preventDefault();
+    await runScanValue(scanInput);
   };
 
   const handlePostAnnouncement = async (e) => {
@@ -202,6 +211,7 @@ const ManagePortal = () => {
       ]
     : [
         { id: 'events', label: `MY & CLUB EVENTS (${events.length})`, icon: Calendar },
+        { id: 'payments', label: 'PAYMENTS & UTR', icon: IndianRupee },
         { id: 'scanner', label: 'VENUE CHECK-IN', icon: Scan },
         { id: 'announcements', label: 'CLUB NOTICES', icon: Megaphone },
         { id: 'clubs', label: 'REGISTER CLUB', icon: Plus },
@@ -400,6 +410,10 @@ const ManagePortal = () => {
         </div>
       )}
 
+      {activeTab === 'payments' && !isFaculty && (
+        <PaymentOrdersPanel onNotify={setBanner} />
+      )}
+
       {activeTab === 'scanner' && (
         <div className="max-w-2xl mx-auto space-y-6">
           <div className="p-6 sm:p-8 rounded-2xl bg-white border border-brand-gray-light shadow-card space-y-5">
@@ -407,8 +421,10 @@ const ManagePortal = () => {
               <h2 className="heading-display text-2xl text-brand-black flex items-center gap-2">
                 <Scan size={20} className="text-brand-yellow" /> VENUE CHECK-IN SCANNER
               </h2>
-              <p className="text-xs text-brand-gray">Paste a ticket code (<code>TKT-...</code>) or scanned QR pass text to record entrance footfall.</p>
+              <p className="text-xs text-brand-gray">Scan an HMAC-signed QR pass with your camera or paste a code (<code>CS-...</code>).</p>
             </div>
+
+            <QrCameraScanner elementId="manage-qr-reader" onScan={runScanValue} />
 
             <form onSubmit={handleScan} className="space-y-3">
               <div>
@@ -419,12 +435,12 @@ const ManagePortal = () => {
                 </select>
               </div>
               <div>
-                <label className="label-dbtm">Ticket Code or Scanned QR Text</label>
+                <label className="label-dbtm">Ticket Code or Signed QR URL</label>
                 <div className="flex gap-2">
                   <input
                     type="text" required value={scanInput}
                     onChange={(e) => setScanInput(e.target.value)}
-                    placeholder="e.g. TKT-1-1-4821"
+                    placeholder="e.g. CS-A1B2C3D4E5F6 or v1...."
                     className="input-dbtm flex-1 font-mono"
                   />
                   <button type="submit" className="btn-pill-yellow">CHECK IN</button>

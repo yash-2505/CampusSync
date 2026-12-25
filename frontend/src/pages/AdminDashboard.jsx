@@ -2,10 +2,12 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   Shield, Calendar, Users, Plus, Search, CheckCircle2,
   XCircle, Activity, Building2, Trash2, Scan,
-  Clock, ShieldCheck, X, Edit3, Megaphone, Award
+  Clock, ShieldCheck, X, Edit3, Megaphone, Award, IndianRupee
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { apiFetch } from '../lib/api';
+import QrCameraScanner from '../components/QrCameraScanner';
+import PaymentOrdersPanel from '../components/PaymentOrdersPanel';
 
 function toDatetimeLocal(value) {
   if (!value) return '';
@@ -195,10 +197,10 @@ export const AdminDashboard = () => {
     }
   };
 
-  const handleRealScan = async (e) => {
-    e.preventDefault();
-    const code = scanInput.trim();
+  const runScanValue = async (rawValue) => {
+    const code = String(rawValue || '').trim();
     if (!code) return;
+    setScanInput(code);
     try {
       const res = await apiFetch('/api/events/scan', {
         method: 'POST',
@@ -213,6 +215,11 @@ export const AdminDashboard = () => {
     } catch {
       setScanResult({ valid: false, code, error: 'Network error communicating with turnstile engine' });
     }
+  };
+
+  const handleRealScan = async (e) => {
+    e.preventDefault();
+    await runScanValue(scanInput);
   };
 
   const handlePostAnnouncement = async (e) => {
@@ -251,6 +258,7 @@ export const AdminDashboard = () => {
     { id: 'clubs', label: `CLUBS (${clubs.length})`, icon: Award },
     { id: 'locations', label: `FACILITIES (${locations.length})`, icon: Building2 },
     { id: 'events', label: `EVENTS (${events.length})`, icon: Calendar },
+    { id: 'payments', label: 'PAYMENTS', icon: IndianRupee },
     { id: 'scanner', label: 'SCANNER', icon: Scan, badge: 'LIVE' },
     { id: 'logs', label: `AUDIT (${auditLogs.length})`, icon: Shield },
     { id: 'announcements', label: 'NOTICES', icon: Megaphone },
@@ -693,6 +701,10 @@ export const AdminDashboard = () => {
         </div>
       )}
 
+      {activeTab === 'payments' && (
+        <PaymentOrdersPanel onNotify={setBanner} />
+      )}
+
       {activeTab === 'scanner' && (
         <div className="max-w-2xl mx-auto space-y-6">
           <div className="p-8 rounded-2xl bg-white border border-brand-gray-light shadow-card space-y-6">
@@ -700,8 +712,10 @@ export const AdminDashboard = () => {
               <h2 className="heading-display text-2xl text-brand-black flex items-center gap-2 mb-1">
                 <Scan size={22} className="text-brand-yellow" /> LIVE TURNSTILE SCANNER
               </h2>
-              <p className="text-xs text-brand-gray">Verifies ticket codes or scanned QR pass text against Event_Tickets and writes immutable entries to Turnstile_Audit_Log.</p>
+              <p className="text-xs text-brand-gray">Scan HMAC-signed QR passes with your camera or enter a ticket code (<code>CS-...</code>).</p>
             </div>
+
+            <QrCameraScanner elementId="admin-qr-reader" onScan={runScanValue} />
 
             <form onSubmit={handleRealScan} className="space-y-4">
               <div>
@@ -714,12 +728,12 @@ export const AdminDashboard = () => {
                 </select>
               </div>
               <div>
-                <label className="label-dbtm">Ticket Code or Scanned QR Text</label>
+                <label className="label-dbtm">Ticket Code or Signed QR URL</label>
                 <div className="flex gap-2">
                   <input
                     type="text" required value={scanInput}
                     onChange={(e) => setScanInput(e.target.value)}
-                    placeholder="e.g. TKT-1-1-4821"
+                    placeholder="e.g. CS-A1B2C3D4E5F6 or v1...."
                     className="input-dbtm flex-1 font-mono"
                   />
                   <button type="submit" className="btn-pill-yellow cursor-pointer">

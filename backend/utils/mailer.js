@@ -168,9 +168,56 @@ async function sendAccountStatusEmail({ to, name, role, status, reason }) {
   });
 }
 
+async function sendTicketConfirmationEmail({ to, name, eventTitle, venue, startDatetime, ticketCode, status, amountPaise }) {
+  const when = startDatetime
+    ? new Date(startDatetime).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+    : 'TBA';
+  const paidLine = amountPaise > 0 ? `Amount Paid: INR ${(amountPaise / 100).toFixed(2)}` : 'Admission: Free Pass';
+  const title = status === 'Waitlisted' ? 'You Are on the Waitlist' : 'Your CampusSync Pass Is Confirmed';
+
+  return sendMail({
+    to,
+    subject: `${title} — ${eventTitle}`,
+    text: `Hi ${name},\n\nEvent: ${eventTitle}\nVenue: ${venue}\nDate: ${when}\nTicket Code: ${ticketCode}\nStatus: ${status}\n${paidLine}\n\nOpen ${env.FRONTEND_URL}/events?tab=my-passes to view your QR pass.`,
+    html: renderEmailLayout({
+      title,
+      greeting: `Hi ${name},`,
+      bodyLines: [
+        `Event: ${eventTitle}`,
+        `Venue: ${venue}`,
+        `Date: ${when}`,
+        `Ticket Code: ${ticketCode} (${status})`,
+        paidLine,
+        `Open ${env.FRONTEND_URL}/events?tab=my-passes to view your signed QR admission pass.`
+      ],
+      footerNote: 'Present your QR pass at the venue entrance desk for check-in.'
+    })
+  });
+}
+
+async function sendPaymentRejectedEmail({ to, name, eventTitle, ref, reason }) {
+  return sendMail({
+    to,
+    subject: `Payment Verification Update — ${eventTitle}`,
+    text: `Hi ${name},\n\nYour UPI payment reference (${ref}) for "${eventTitle}" could not be verified.\n${reason ? `Reason: ${reason}\n` : ''}Your held seat has been released. If you believe this is a mistake, contact the event organizer.`,
+    html: renderEmailLayout({
+      title: 'Payment Not Verified',
+      greeting: `Hi ${name},`,
+      bodyLines: [
+        `Your payment submission (${ref}) for "${eventTitle}" could not be verified.`,
+        reason ? `Reason: ${reason}` : 'Your seat hold has been released so other attendees can register.',
+        'If money was debited from your bank account, contact the event organizer with your 12-digit UTR number.'
+      ],
+      footerNote: 'Automated payment status notification from CampusSync.'
+    })
+  });
+}
+
 module.exports = {
   isSmtpConfigured,
   sendVerificationOtpEmail,
   sendPasswordResetOtpEmail,
-  sendAccountStatusEmail
+  sendAccountStatusEmail,
+  sendTicketConfirmationEmail,
+  sendPaymentRejectedEmail
 };

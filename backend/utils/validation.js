@@ -161,6 +161,35 @@ const updateAdminPermissionsSchema = z.object({
   can_modify_facilities: z.boolean().optional()
 });
 
+const UPI_VPA_REGEX = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/;
+
+const bookEventSchema = z.object({
+  Event_id: z.coerce.number().int().positive('Valid Event ID is required'),
+  idempotencyKey: z.string().trim().min(8).max(64).optional()
+});
+
+const razorpayVerifySchema = z.object({
+  order_id: z.string().uuid('Valid order ID is required'),
+  razorpay_order_id: z.string().trim().min(4).max(100),
+  razorpay_payment_id: z.string().trim().min(4).max(100),
+  razorpay_signature: z.string().trim().min(16).max(200)
+});
+
+const submitUtrSchema = z.object({
+  order_id: z.string().uuid('Valid order ID is required'),
+  utr_reference: z.string().trim().regex(/^\d{12}$/, 'Enter the exact 12-digit UPI UTR / Reference number'),
+  payer_vpa: z.string().trim().refine((v) => !v || UPI_VPA_REGEX.test(v), 'Invalid payer UPI ID format').optional().or(z.literal(''))
+});
+
+const rejectOrderSchema = z.object({
+  rejection_reason: z.string().trim().min(3, 'Provide a brief rejection reason').max(255)
+});
+
+const reconcileCsvSchema = z.object({
+  csvText: z.string().trim().min(5, 'Paste or upload bank statement CSV data').max(500000),
+  autoApprove: z.boolean().optional().default(false)
+});
+
 const validate = (schema) => (req, res, next) => {
   const result = schema.safeParse(req.body);
   if (!result.success) {
@@ -195,5 +224,11 @@ module.exports = {
   updateProfileSchema,
   updateUserStatusSchema,
   updateAdminPermissionsSchema,
+  UPI_VPA_REGEX,
+  bookEventSchema,
+  razorpayVerifySchema,
+  submitUtrSchema,
+  rejectOrderSchema,
+  reconcileCsvSchema,
   validate
 };
