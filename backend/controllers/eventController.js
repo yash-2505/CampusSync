@@ -31,6 +31,11 @@ const {
 const { UPI_VPA_REGEX } = require('../utils/validation');
 
 const VALID_ROLES = ['Student', 'Faculty/Staff', 'Club Organizer', 'Visitor', 'Admin'];
+const COMPLIMENTARY_PASS_ROLES = ['Admin', 'Faculty/Staff', 'Club Organizer'];
+
+function hasComplimentaryPass(roleName) {
+  return COMPLIMENTARY_PASS_ROLES.includes(roleName);
+}
 
 async function claimSeatAtomically(eventId, transaction) {
   await sequelize.query(
@@ -113,7 +118,17 @@ const getEvents = async (req, res) => {
       ],
       order: [['Start_datetime', 'ASC']]
     });
-    res.json(events);
+    const isComplimentaryUser = hasComplimentaryPass(role);
+    const enriched = events.map((evt) => {
+      const json = evt.toJSON();
+      const eventIsPaid = Boolean(json.is_paid) && json.payment_mode !== 'FREE' && Number(json.ticket_price_paise) > 0;
+      return {
+        ...json,
+        is_complimentary_for_user: Boolean(isComplimentaryUser && eventIsPaid),
+        effective_price_paise: isComplimentaryUser ? 0 : (eventIsPaid ? Number(json.ticket_price_paise) : 0)
+      };
+    });
+    res.json(enriched);
   } catch (error) {
     console.error('Error fetching events:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -131,6 +146,9 @@ const createEvent = async (req, res) => {
     const end = End_datetime ? new Date(End_datetime) : new Date(start.getTime() + 2 * 60 * 60 * 1000);
     if (isNaN(start.getTime()) || isNaN(end.getTime()) || end <= start) {
       return res.status(400).json({ error: 'End time must be after start time' });
+    }
+    if (end <= new Date()) {
+      return res.status(400).json({ error: 'End time must be in the future' });
     }
 
     const paymentFields = normalizeEventPaymentFields(req.body);
@@ -340,6 +358,23 @@ const bookEvent = async (req, res) => {
     if (existingTicket) {
       if (existingTicket.RSVP_status === 'PendingPayment' && existingTicket.PaymentOrder) {
         const ord = existingTicket.PaymentOrder;
+        if (hasComplimentaryPass(userRole)) {
+          const freshJti = generateQrJti();
+          const { qrDataUrl } = await buildSignedPassQr({ jti: freshJti, code: existingTicket.Ticket_code, eventId });
+          await sequelize.transaction(async (t) => {
+            await existingTicket.update(
+              { RSVP_status: 'Confirmed', qr_token_jti: freshJti, QR_payload: qrDataUrl, amount_paise: 0 },
+              { transaction: t }
+            );
+            await ord.update({ status: 'Failed', rejection_reason: 'Upgraded to complimentary role pass' }, { transaction: t });
+          });
+          return res.status(200).json({
+            message: `Complimentary ${userRole} pass confirmed — no payment required.`,
+            requiresPayment: false,
+            ticket: existingTicket,
+            event: eventPreview
+          });
+        }
         let upi = null;
         if (ord.provider === 'UPI_MANUAL') {
           const vpa = eventPreview.upi_vpa || env.DEFAULT_UPI_VPA;
@@ -378,11 +413,15 @@ const bookEvent = async (req, res) => {
       Boolean(eventPreview.is_paid) &&
       eventPreview.payment_mode !== 'FREE' &&
       Number(eventPreview.ticket_price_paise) > 0;
+    const isComplimentary = hasComplimentaryPass(userRole);
 
-    // --- FREE EVENT PATH ---
-    if (!isPaidEvent) {
+    // --- FREE EVENT OR COMPLIMENTARY ROLE PASS PATH (Admin / Faculty / Club Organizer) ---
+    if (!isPaidEvent || isComplimentary) {
       const txResult = await sequelize.transaction(async (t) => {
         const claimedSeat = await claimSeatAtomically(eventId, t);
+        if (!claimedSeat && isPaidEvent && isComplimentary) {
+          return { soldOut: true };
+        }
         const rsvpStatus = claimedSeat ? 'Confirmed' : 'Waitlisted';
 
         const code = generateTicketCode();
@@ -393,6 +432,7 @@ const bookEvent = async (req, res) => {
           {
             Event_id: eventId,
             User_id: userId,
+            order_id: null,
             Ticket_code: code,
             qr_token_jti: jti,
             QR_payload: qrDataUrl,
@@ -404,6 +444,10 @@ const bookEvent = async (req, res) => {
 
         return { ticket, rsvpStatus, claimedSeat };
       });
+
+      if (txResult.soldOut) {
+        return res.status(409).json({ error: 'Sold out — no seats remaining for this event.' });
+      }
 
       const venue = eventPreview.CampusLocation
         ? `${eventPreview.CampusLocation.Name} (${eventPreview.CampusLocation.Floor_level})`
@@ -420,8 +464,13 @@ const bookEvent = async (req, res) => {
       }).catch((err) => console.error('Free pass email failed:', err.message));
 
       return res.status(201).json({
-        message: txResult.claimedSeat ? 'RSVP confirmed — signed QR pass ready.' : 'Event full — added to waitlist.',
+        message: isPaidEvent && isComplimentary
+          ? `Complimentary ${userRole} pass confirmed — no payment required.`
+          : txResult.claimedSeat
+            ? 'RSVP confirmed — signed QR pass ready.'
+            : 'Event full — added to waitlist.',
         requiresPayment: false,
+        complimentary: Boolean(isPaidEvent && isComplimentary),
         ticket: txResult.ticket,
         event: eventPreview
       });

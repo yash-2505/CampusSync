@@ -26,6 +26,7 @@ import { campusMedia } from '../assets/campusMedia';
 import { API_BASE, apiFetch } from '../lib/api';
 
 const ALL_ROLES = ['Student', 'Faculty/Staff', 'Club Organizer', 'Visitor', 'Admin'];
+const COMPLIMENTARY_PASS_ROLES = ['Admin', 'Faculty/Staff', 'Club Organizer'];
 
 function parseRoles(raw) {
   if (Array.isArray(raw)) return raw;
@@ -83,6 +84,7 @@ export const Events = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, myTickets, addTicket, refreshTickets } = useAuth();
+  const isComplimentaryUser = Boolean(user && COMPLIMENTARY_PASS_ROLES.includes(user.role));
   const showPassesTab = true;
   const tabParam = searchParams.get('tab');
   const activeTab = showPassesTab && tabParam === 'my-passes' ? 'my-passes' : 'browse';
@@ -107,6 +109,8 @@ export const Events = () => {
   const [feedbackBanner, setFeedbackBanner] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createError, setCreateError] = useState('');
+  const [nowTs] = useState(() => Date.now());
+  const minEndLocal = new Date(nowTs - new Date(nowTs).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const [newEvent, setNewEvent] = useState({
     Title: '',
     Description: '',
@@ -129,7 +133,7 @@ export const Events = () => {
   const fetchData = useCallback(async () => {
     try {
       const [evtRes, locRes, clubRes] = await Promise.all([
-        fetch(`${API_BASE}/api/events`),
+        apiFetch('/api/events'),
         fetch(`${API_BASE}/api/locations`),
         fetch(`${API_BASE}/api/clubs`)
       ]);
@@ -348,6 +352,10 @@ export const Events = () => {
   const handleCreateEvent = async (e) => {
     e.preventDefault();
     setCreateError('');
+    if (newEvent.End_datetime && new Date(newEvent.End_datetime) <= new Date()) {
+      setCreateError('End date & time must be in the future.');
+      return;
+    }
     try {
       const payload = {
         ...newEvent,
@@ -480,13 +488,16 @@ export const Events = () => {
 
       <div className="section-container py-10 space-y-8">
         {feedbackBanner && (
-          <div className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between ${
-            feedbackBanner.type === 'error'
-              ? 'bg-red-50 border-red-200 text-red-700'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-          }`}>
+          <div
+            role="alert"
+            className={`fixed bottom-5 right-5 z-[60] max-w-sm p-4 rounded-2xl border shadow-2xl text-xs font-bold flex items-center justify-between gap-3 ${
+              feedbackBanner.type === 'error'
+                ? 'bg-red-50 border-red-300 text-red-800'
+                : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+            }`}
+          >
             <span>{feedbackBanner.text}</span>
-            <button onClick={() => setFeedbackBanner(null)} className="cursor-pointer"><X size={14} /></button>
+            <button onClick={() => setFeedbackBanner(null)} aria-label="Dismiss notification" className="cursor-pointer shrink-0"><X size={14} /></button>
           </div>
         )}
 
@@ -542,10 +553,12 @@ export const Events = () => {
                 {filteredEvents.map((evt) => {
                   const claimedTicket = myTickets.find((t) => t.Event_id === evt.Event_id && t.RSVP_status !== 'Refunded');
                   const isPaid = Boolean(evt.is_paid) && evt.payment_mode !== 'FREE' && Number(evt.ticket_price_paise) > 0;
+                  const showAsPaid = isPaid && !isComplimentaryUser;
                   const allowedRoles = parseRoles(evt.allowed_roles);
                   const roleEligible = !user || allowedRoles.includes(user.role);
                   const percent = Math.min(100, Math.round(((evt.Current_rsvps || 0) / (evt.Max_capacity || 100)) * 100));
                   const isFull = (evt.Current_rsvps || 0) >= evt.Max_capacity;
+                  const isEnded = new Date(evt.End_datetime).getTime() <= nowTs;
 
                   return (
                     <div key={evt.Event_id} className="card-dbtm flex flex-col justify-between">
@@ -557,8 +570,8 @@ export const Events = () => {
                         />
                         <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
                           <span className="pill-badge-black">{getEventBadge(evt.Title)}</span>
-                          <span className={`pill-badge font-bold ${isPaid ? 'bg-brand-yellow text-brand-black' : 'bg-emerald-500 text-white'}`}>
-                            {isPaid ? formatInr(evt.ticket_price_paise) : 'FREE'}
+                          <span className={`pill-badge font-bold ${showAsPaid ? 'bg-brand-yellow text-brand-black' : 'bg-emerald-500 text-white'}`}>
+                            {showAsPaid ? formatInr(evt.ticket_price_paise) : 'FREE'}
                           </span>
                           {evt.Status === 'Rescheduled' && <span className="pill-badge-yellow">RESCHEDULED</span>}
                         </div>
@@ -573,11 +586,13 @@ export const Events = () => {
                         <div className="space-y-2">
                           <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-brand-gray uppercase tracking-wider">
                             <span className="truncate">{evt.Club?.Club_name || 'Campus Student Guild'}</span>
-                            {isPaid && (
+                            {showAsPaid ? (
                               <span className="text-[10px] text-amber-700 shrink-0">
                                 {evt.payment_mode === 'RAZORPAY_TEST' ? 'Razorpay Test' : 'Direct UPI'}
                               </span>
-                            )}
+                            ) : isPaid && isComplimentaryUser ? (
+                              <span className="text-[10px] text-emerald-700 shrink-0">Complimentary</span>
+                            ) : null}
                           </div>
                           <h3 className="font-condensed text-xl tracking-wider text-brand-black">
                             {(evt.Title || '').toUpperCase()}
@@ -622,22 +637,26 @@ export const Events = () => {
                             >
                               <CheckCircle2 size={14} /> {claimedTicket.RSVP_status === 'Waitlisted' ? 'WAITLISTED • VIEW PASS' : 'PASS CONFIRMED • VIEW QR'}
                             </button>
+                          ) : isEnded ? (
+                            <div className="w-full py-2.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-xs font-bold flex items-center justify-center gap-1.5">
+                              <Clock size={14} /> EVENT ENDED
+                            </div>
                           ) : (
                             <button
                               onClick={() => handleBookEvent(evt)}
                               disabled={rsvpLoading || (isPaid && isFull)}
-                              className={`${isPaid ? 'btn-pill-yellow' : 'btn-pill-black'} w-full justify-center cursor-pointer text-xs disabled:opacity-50`}
+                              className={`${showAsPaid ? 'btn-pill-yellow' : 'btn-pill-black'} w-full justify-center cursor-pointer text-xs disabled:opacity-50`}
                             >
-                              {isPaid ? <IndianRupee size={14} /> : <Ticket size={14} />}
+                              {showAsPaid ? <IndianRupee size={14} /> : <Ticket size={14} />}
                               {!user
                                 ? 'SIGN IN TO BOOK'
-                                : isPaid
-                                  ? isFull
-                                    ? 'SOLD OUT'
-                                    : `PAY ${formatInr(evt.ticket_price_paise)} & BOOK`
-                                  : isFull
-                                    ? 'JOIN WAITLIST'
-                                    : 'CLAIM FREE PASS'}
+                                : isPaid && isFull
+                                  ? 'SOLD OUT'
+                                  : showAsPaid
+                                    ? `PAY ${formatInr(evt.ticket_price_paise)} & BOOK`
+                                    : isFull
+                                      ? 'JOIN WAITLIST'
+                                      : 'CLAIM FREE PASS'}
                             </button>
                           )}
                         </div>
@@ -663,6 +682,11 @@ export const Events = () => {
                       {filteredEvents.map((evt) => {
                         const claimedTicket = myTickets.find((t) => t.Event_id === evt.Event_id && t.RSVP_status !== 'Refunded');
                         const isPaid = Boolean(evt.is_paid) && evt.payment_mode !== 'FREE' && Number(evt.ticket_price_paise) > 0;
+                        const showAsPaid = isPaid && !isComplimentaryUser;
+                        const allowedRoles = parseRoles(evt.allowed_roles);
+                        const roleEligible = !user || allowedRoles.includes(user.role);
+                        const isFull = (evt.Current_rsvps || 0) >= evt.Max_capacity;
+                        const isEnded = new Date(evt.End_datetime).getTime() <= nowTs;
                         return (
                           <tr key={evt.Event_id} className="hover:bg-brand-off-white/50">
                             <td className="py-4 px-6">
@@ -670,12 +694,14 @@ export const Events = () => {
                               <div className="text-[11px] text-brand-gray">{evt.Club?.Club_name}</div>
                             </td>
                             <td className="py-4 px-6 font-bold">
-                              {isPaid ? formatInr(evt.ticket_price_paise) : <span className="text-emerald-700">FREE</span>}
+                              {showAsPaid ? formatInr(evt.ticket_price_paise) : <span className="text-emerald-700">FREE</span>}
                             </td>
                             <td className="py-4 px-6 text-brand-gray">{evt.CampusLocation?.Name}</td>
                             <td className="py-4 px-6 text-brand-gray">{evt.Current_rsvps || 0} / {evt.Max_capacity}</td>
                             <td className="py-4 px-6 text-right">
-                              {claimedTicket?.RSVP_status === 'PendingPayment' ? (
+                              {!roleEligible ? (
+                                <span className="pill-badge bg-slate-100 text-slate-500">RESTRICTED</span>
+                              ) : claimedTicket?.RSVP_status === 'PendingPayment' ? (
                                 <button
                                   onClick={() => openCheckoutForOrder(claimedTicket.order_id || claimedTicket.PaymentOrder?.order_id)}
                                   className="btn-pill-yellow btn-pill-sm cursor-pointer"
@@ -689,9 +715,16 @@ export const Events = () => {
                                 >
                                   VIEW QR
                                 </button>
+                              ) : isEnded ? (
+                                <span className="pill-badge bg-slate-100 text-slate-500">ENDED</span>
+                              ) : isPaid && isFull ? (
+                                <span className="pill-badge bg-slate-100 text-slate-500">SOLD OUT</span>
                               ) : (
-                                <button onClick={() => handleBookEvent(evt)} className="btn-pill-black btn-pill-sm cursor-pointer">
-                                  {user ? (isPaid ? `PAY ${formatInr(evt.ticket_price_paise)}` : 'RSVP') : 'SIGN IN'}
+                                <button
+                                  onClick={() => handleBookEvent(evt)}
+                                  className={`${showAsPaid ? 'btn-pill-yellow' : 'btn-pill-black'} btn-pill-sm cursor-pointer`}
+                                >
+                                  {user ? (showAsPaid ? `PAY ${formatInr(evt.ticket_price_paise)}` : 'FREE PASS') : 'SIGN IN'}
                                 </button>
                               )}
                             </td>
@@ -1110,7 +1143,9 @@ export const Events = () => {
                 <div>
                   <label className="label-dbtm">End Date &amp; Time</label>
                   <input
-                    type="datetime-local" required value={newEvent.End_datetime}
+                    type="datetime-local" required
+                    min={minEndLocal}
+                    value={newEvent.End_datetime}
                     onChange={(e) => setNewEvent({ ...newEvent, End_datetime: e.target.value })}
                     className="input-dbtm"
                   />
@@ -1172,7 +1207,7 @@ export const Events = () => {
                         checked={newEvent.upi_is_merchant}
                         onChange={(e) => setNewEvent({ ...newEvent, upi_is_merchant: e.target.checked })}
                       />
-                      <span>Verified P2M merchant VPA (enables NPCI <code>tr</code> reference param)</span>
+                      <span>Verified P2M merchant VPA only <em>(leave unchecked for personal UPI IDs like GPay/PhonePe/Kotak)</em></span>
                     </label>
                   </div>
                 )}
