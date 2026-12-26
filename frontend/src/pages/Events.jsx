@@ -157,11 +157,11 @@ export const Events = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     fetchData();
-  }, [fetchData, user?.id, user?.role]);
+  }, [fetchData]);
 
   const getEventImage = (title = '') => {
     const t = title.toLowerCase();

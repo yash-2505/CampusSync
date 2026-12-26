@@ -5,12 +5,17 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react()],
   build: {
+    chunkSizeWarningLimit: 1100,
     rollupOptions: {
       output: {
-        manualChunks: {
-          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-          'map-vendor': ['maplibre-gl'],
-          'ui-vendor': ['lucide-react', 'gsap', 'canvas-confetti', 'socket.io-client']
+        manualChunks(id) {
+          if (id.includes('node_modules/maplibre-gl')) return 'map-vendor';
+          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom') || id.includes('node_modules/react-router')) {
+            return 'react-vendor';
+          }
+          if (id.includes('node_modules/lucide-react') || id.includes('node_modules/gsap') || id.includes('node_modules/socket.io-client')) {
+            return 'ui-vendor';
+          }
         }
       }
     }

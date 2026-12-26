@@ -81,7 +81,7 @@ const ManagePortal = () => {
     if (annRes.ok) setAnnouncements(await annRes.json());
     if (logRes?.ok) setRecentScans(await logRes.json());
     if (userRes?.ok) setStudents(await userRes.json());
-  }, [isFaculty]);
+  }, [isFaculty, user?.id, user?.role]);
 
   useEffect(() => {
     fetchData();
