@@ -5,7 +5,8 @@ import {
   XCircle,
   RefreshCcw,
   FileSpreadsheet,
-  Clock
+  Clock,
+  Search
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 
@@ -22,7 +23,9 @@ const STATUS_STYLES = {
 const PaymentOrdersPanel = ({ onNotify }) => {
   const [orders, setOrders] = useState([]);
   const [filter, setFilter] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [rejectingId, setRejectingId] = useState(null);
   const [rejectReason, setRejectReason] = useState('UTR not found in bank statement');
   const [csvText, setCsvText] = useState('');
@@ -31,10 +34,18 @@ const PaymentOrdersPanel = ({ onNotify }) => {
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const qs = filter === 'All' ? '' : `?status=${encodeURIComponent(filter)}`;
       const res = await apiFetch(`/api/payments/orders${qs}`);
-      if (res.ok) setOrders(await res.json());
+      if (res.ok) {
+        setOrders(await res.json());
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setLoadError(data.error || 'Could not load payment orders.');
+      }
+    } catch {
+      setLoadError('Network error loading payment orders.');
     } finally {
       setLoading(false);
     }
@@ -96,6 +107,17 @@ const PaymentOrdersPanel = ({ onNotify }) => {
   };
 
   const pendingCount = orders.filter((o) => o.status === 'PendingVerification').length;
+  const filteredOrders = orders.filter((o) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (o.merchant_txn_ref || '').toLowerCase().includes(q) ||
+      (o.utr_reference || '').toLowerCase().includes(q) ||
+      (o.Buyer?.Name || '').toLowerCase().includes(q) ||
+      (o.Buyer?.Email || '').toLowerCase().includes(q) ||
+      (o.Event?.Title || '').toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="space-y-6">
@@ -115,6 +137,16 @@ const PaymentOrdersPanel = ({ onNotify }) => {
               <Clock size={11} /> {pendingCount} awaiting UTR review
             </span>
           )}
+          <div className="relative">
+            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-gray" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search UTR, ref, buyer..."
+              className="input-dbtm py-1.5 pl-8 pr-3 text-xs w-48"
+            />
+          </div>
           <select
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
@@ -156,10 +188,12 @@ const PaymentOrdersPanel = ({ onNotify }) => {
             <tbody className="divide-y divide-brand-gray-light">
               {loading ? (
                 <tr><td colSpan={6} className="py-8 text-center text-brand-gray">Loading payment orders...</td></tr>
-              ) : orders.length === 0 ? (
+              ) : loadError ? (
+                <tr><td colSpan={6} className="py-8 text-center text-red-600 font-semibold">{loadError}</td></tr>
+              ) : filteredOrders.length === 0 ? (
                 <tr><td colSpan={6} className="py-8 text-center text-brand-gray">No payment orders found for this filter.</td></tr>
               ) : (
-                orders.map((o) => (
+                filteredOrders.map((o) => (
                   <tr key={o.order_id} className="hover:bg-brand-off-white/40">
                     <td className="py-3.5 px-5">
                       <div className="font-mono font-bold text-[11px] text-brand-black">{o.merchant_txn_ref}</div>

@@ -44,7 +44,12 @@ const AccountPage = () => {
       if (res.ok) {
         const data = await res.json();
         setSessions(data.sessions || []);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setSessionMsg({ type: 'error', text: data.error || 'Could not load active sessions.' });
       }
+    } catch {
+      setSessionMsg({ type: 'error', text: 'Network error loading active sessions.' });
     } finally {
       setSessionsLoading(false);
     }

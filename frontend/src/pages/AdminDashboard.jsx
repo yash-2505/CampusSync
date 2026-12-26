@@ -46,6 +46,10 @@ export const AdminDashboard = () => {
   const [editingEvent, setEditingEvent] = useState(null);
   const [editEventError, setEditEventError] = useState('');
 
+  // Reject user modal (optional reason emailed to user)
+  const [rejectingUser, setRejectingUser] = useState(null);
+  const [rejectReason, setRejectReason] = useState('Please verify your college enrollment details and re-apply.');
+
   // Scanner state
   const [scanInput, setScanInput] = useState('');
   const [gateName, setGateName] = useState('SEAS & GICT Turnstile #1');
@@ -133,13 +137,20 @@ export const AdminDashboard = () => {
   };
 
   const handleClubStatus = async (id, Status) => {
-    const res = await apiFetch(`/api/clubs/${id}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ Status })
-    });
-    if (res.ok) {
-      setBanner({ type: 'success', text: `Club marked as ${Status}.` });
-      fetchData();
+    try {
+      const res = await apiFetch(`/api/clubs/${id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ Status })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setBanner({ type: 'success', text: `Club marked as ${Status}.` });
+        fetchData();
+      } else {
+        setBanner({ type: 'error', text: data.error || 'Could not update club status.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Network error updating club status.' });
     }
   };
 
@@ -180,20 +191,34 @@ export const AdminDashboard = () => {
   };
 
   const handleEventScheduleStatus = async (id, Status) => {
-    const res = await apiFetch(`/api/events/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify({ Status })
-    });
-    if (res.ok) {
-      setBanner({ type: 'success', text: `Event status set to ${Status}.` });
-      fetchData();
+    try {
+      const res = await apiFetch(`/api/events/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ Status })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setBanner({ type: 'success', text: `Event status set to ${Status}.` });
+        fetchData();
+      } else {
+        setBanner({ type: 'error', text: data.error || 'Failed to update event status.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Network error updating event status.' });
     }
   };
 
   const handleViewAttendees = async (evt) => {
-    const res = await apiFetch(`/api/events/${evt.Event_id}/attendees`);
-    if (res.ok) {
-      setAttendeesModal({ event: evt, tickets: await res.json() });
+    try {
+      const res = await apiFetch(`/api/events/${evt.Event_id}/attendees`);
+      const data = await res.json();
+      if (res.ok) {
+        setAttendeesModal({ event: evt, tickets: data });
+      } else {
+        setBanner({ type: 'error', text: data.error || 'Could not load event attendees.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Network error loading event attendees.' });
     }
   };
 
@@ -224,20 +249,56 @@ export const AdminDashboard = () => {
 
   const handlePostAnnouncement = async (e) => {
     e.preventDefault();
-    const res = await apiFetch('/api/announcements', {
-      method: 'POST',
-      body: JSON.stringify(annForm)
-    });
-    if (res.ok) {
-      setAnnForm({ Title: '', Message: '', Scope: 'Campus', Department: 'Campus Operations' });
-      setBanner({ type: 'success', text: 'Announcement published to unified campus feed.' });
-      fetchData();
+    try {
+      const res = await apiFetch('/api/announcements', {
+        method: 'POST',
+        body: JSON.stringify(annForm)
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setAnnForm({ Title: '', Message: '', Scope: 'Campus', Department: 'Campus Operations' });
+        setBanner({ type: 'success', text: 'Announcement published to unified campus feed.' });
+        fetchData();
+      } else {
+        setBanner({ type: 'error', text: data.error || 'Could not publish announcement.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Network error publishing announcement.' });
     }
   };
 
   const handleDeleteAnnouncement = async (id) => {
-    const res = await apiFetch(`/api/announcements/${id}`, { method: 'DELETE' });
-    if (res.ok) fetchData();
+    try {
+      const res = await apiFetch(`/api/announcements/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok) {
+        setBanner({ type: 'success', text: 'Announcement removed.' });
+        fetchData();
+      } else {
+        setBanner({ type: 'error', text: data.error || 'Could not remove announcement.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Network error removing announcement.' });
+    }
+  };
+
+  const handleToggleAdminPerm = async (targetUser, field) => {
+    try {
+      const currentVal = Boolean(targetUser.Admin?.[field]);
+      const res = await apiFetch(`/api/users/${targetUser.User_id}/admin-permissions`, {
+        method: 'PATCH',
+        body: JSON.stringify({ [field]: !currentVal })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setBanner({ type: 'success', text: `Updated ${field.replace(/_/g, ' ')} for ${targetUser.Name}.` });
+        fetchData();
+      } else {
+        setBanner({ type: 'error', text: data.error || 'Could not update admin permissions.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Network error updating admin permissions.' });
+    }
   };
 
   const totalCapacity = events.reduce((sum, e) => sum + (e.Max_capacity || 0), 0);
@@ -314,11 +375,14 @@ export const AdminDashboard = () => {
       </div>
 
       {banner && (
-        <div className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between ${
-          banner.type === 'error' ? 'bg-red-50 border-red-200 text-red-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-        }`}>
+        <div
+          role="alert"
+          className={`fixed bottom-5 right-5 z-[60] max-w-sm p-4 rounded-2xl border shadow-2xl text-xs font-bold flex items-center justify-between gap-3 ${
+            banner.type === 'error' ? 'bg-red-50 border-red-300 text-red-800' : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+          }`}
+        >
           <span>{banner.text}</span>
-          <button onClick={() => setBanner(null)} className="cursor-pointer"><X size={14} /></button>
+          <button onClick={() => setBanner(null)} aria-label="Dismiss notification" className="cursor-pointer shrink-0"><X size={14} /></button>
         </div>
       )}
 
@@ -383,7 +447,7 @@ export const AdminDashboard = () => {
                 </button>
               </div>
               <p className="text-xs text-brand-gray">
-                Validate real student QR passes (supports direct ticket codes like <code>TKT-...</code> or scanned pass text) against SQLite.
+                Validate real Student &amp; Visitor QR passes (supports ticket codes like <code>CS-...</code> or signed QR payloads) against SQLite.
               </p>
               <div className="p-3 rounded-xl bg-brand-off-white text-xs font-medium flex items-center justify-between">
                 <span className="text-brand-gray-dark">{totalRsvps} active pass(es) currently issued</span>
@@ -463,13 +527,47 @@ export const AdminDashboard = () => {
                         </span>
                       </td>
                       <td className="py-4 px-6 text-right space-x-2">
+                        {u.Role?.Role_name === 'Admin' && (
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5 mr-2">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAdminPerm(u, 'can_approve_events')}
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer ${
+                                u.Admin?.can_approve_events
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-slate-100 text-slate-500 border-slate-200'
+                              }`}
+                              title="Toggle event approval privilege"
+                            >
+                              {u.Admin?.can_approve_events ? 'Events: On' : 'Events: Off'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAdminPerm(u, 'can_modify_facilities')}
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer ${
+                                u.Admin?.can_modify_facilities
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-slate-100 text-slate-500 border-slate-200'
+                              }`}
+                              title="Toggle facility modification privilege"
+                            >
+                              {u.Admin?.can_modify_facilities ? 'Facilities: On' : 'Facilities: Off'}
+                            </button>
+                          </div>
+                        )}
                         {u.Status !== 'Active' && (
                           <button onClick={() => handleUserStatus(u.User_id, 'Active')} className="btn-pill-yellow btn-pill-sm">
                             APPROVE
                           </button>
                         )}
                         {u.Status === 'Pending' && u.Role?.Role_name !== 'Admin' && (
-                          <button onClick={() => handleUserStatus(u.User_id, 'Rejected')} className="btn-pill-outline btn-pill-sm text-red-600 border-red-200 hover:bg-red-50">
+                          <button
+                            onClick={() => {
+                              setRejectReason('Please verify your college enrollment details and re-apply.');
+                              setRejectingUser(u);
+                            }}
+                            className="btn-pill-outline btn-pill-sm text-red-600 border-red-200 hover:bg-red-50"
+                          >
                             REJECT
                           </button>
                         )}
@@ -679,6 +777,7 @@ export const AdminDashboard = () => {
                             Start_datetime: toDatetimeLocal(evt.Start_datetime),
                             End_datetime: toDatetimeLocal(evt.End_datetime),
                             Max_capacity: evt.Max_capacity,
+                            Current_rsvps: evt.Current_rsvps || 0,
                             Status: evt.Status
                           });
                         }}
@@ -970,7 +1069,7 @@ export const AdminDashboard = () => {
                 <div>
                   <label className="label-dbtm">Capacity</label>
                   <input
-                    type="number" min="10" max="1000" value={editingEvent.Max_capacity}
+                    type="number" min={Math.max(1, editingEvent.Current_rsvps || 1)} max="5000" value={editingEvent.Max_capacity}
                     onChange={(e) => setEditingEvent({ ...editingEvent, Max_capacity: e.target.value })}
                     className="input-dbtm"
                   />
@@ -1007,6 +1106,57 @@ export const AdminDashboard = () => {
                 </div>
               </div>
               <button type="submit" className="btn-pill-yellow w-full justify-center">SAVE EVENT CHANGES</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {rejectingUser && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-brand-gray-light p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="pill-badge-yellow mb-1">MODERATION</div>
+                <h3 className="font-condensed text-xl text-brand-black">REJECT {rejectingUser.Name?.toUpperCase()}</h3>
+              </div>
+              <button onClick={() => setRejectingUser(null)} className="text-brand-gray hover:text-brand-black cursor-pointer">
+                <X size={18} />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const res = await apiFetch(`/api/users/${rejectingUser.User_id}/status`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ Status: 'Rejected', rejection_reason: rejectReason.trim() || undefined })
+                });
+                const data = await res.json();
+                setBanner({ type: res.ok ? 'success' : 'error', text: data.message || data.error });
+                if (res.ok) {
+                  setRejectingUser(null);
+                  fetchData();
+                }
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="label-dbtm">Rejection Reason (Emailed to applicant)</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  className="input-dbtm text-xs"
+                />
+              </div>
+              <div className="flex gap-2">
+                <button type="submit" className="btn-pill-black flex-1 justify-center cursor-pointer text-xs">
+                  CONFIRM REJECTION
+                </button>
+                <button type="button" onClick={() => setRejectingUser(null)} className="btn-pill-outline px-4 text-xs cursor-pointer">
+                  CANCEL
+                </button>
+              </div>
             </form>
           </div>
         </div>

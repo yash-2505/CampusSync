@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { campusMedia } from '../assets/campusMedia';
 import useScrollReveal from '../hooks/useScrollReveal';
-import { API_BASE } from '../lib/api';
+import { API_BASE, apiFetch } from '../lib/api';
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -23,11 +23,15 @@ const Dashboard = () => {
       try {
         const [locRes, evtRes, annRes] = await Promise.all([
           fetch(`${API_BASE}/api/locations`),
-          fetch(`${API_BASE}/api/events`),
+          apiFetch('/api/events'),
           fetch(`${API_BASE}/api/announcements`)
         ]);
         if (locRes.ok) setLocations(await locRes.json());
-        if (evtRes.ok) setEvents(await evtRes.json());
+        if (evtRes.ok) {
+          const allEvents = await evtRes.json();
+          const nowMs = Date.now();
+          setEvents(allEvents.filter((e) => new Date(e.End_datetime).getTime() > nowMs));
+        }
         if (annRes.ok) setAnnouncements(await annRes.json());
       } catch (err) {
         console.error('Failed to load dashboard data:', err);
@@ -54,7 +58,7 @@ const Dashboard = () => {
     {
       icon: <QrCode size={20} />,
       title: 'Digital Passbook',
-      desc: 'Generate scannable QR admission passes for turnstile-verified campus entry.',
+      desc: 'Generate HMAC-signed QR admission passes for Students and Visitors (campus staff have open entry).',
       image: campusMedia.capabilities.digitalPassbook
     },
     {
@@ -378,9 +382,22 @@ const Dashboard = () => {
                     alt={evt.Title}
                     className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
                   />
-                  <div className="absolute top-3 left-3">
+                  <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
                     <span className="pill-badge-black">
                       {getEventBadge(evt.Title)}
+                    </span>
+                    <span className={`pill-badge font-bold ${
+                      evt.staff_open_access
+                        ? 'bg-emerald-500 text-white'
+                        : evt.is_paid && Number(evt.ticket_price_paise) > 0
+                          ? 'bg-brand-yellow text-brand-black'
+                          : 'bg-emerald-500 text-white'
+                    }`}>
+                      {evt.staff_open_access
+                        ? 'OPEN TO STAFF'
+                        : evt.is_paid && Number(evt.ticket_price_paise) > 0
+                          ? `₹${(Number(evt.ticket_price_paise) / 100).toFixed(0)}`
+                          : 'FREE PASS'}
                     </span>
                   </div>
                 </div>

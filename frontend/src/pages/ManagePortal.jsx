@@ -124,19 +124,35 @@ const ManagePortal = () => {
   };
 
   const handleUpdateEventStatus = async (eventId, Status) => {
-    const res = await apiFetch(`/api/events/${eventId}`, {
-      method: 'PUT',
-      body: JSON.stringify({ Status })
-    });
-    if (res.ok) {
-      setBanner({ type: 'success', text: `Event updated to ${Status}.` });
-      fetchData();
+    try {
+      const res = await apiFetch(`/api/events/${eventId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ Status })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setBanner({ type: 'success', text: `Event updated to ${Status}.` });
+        fetchData();
+      } else {
+        setBanner({ type: 'error', text: data.error || 'Could not update event status.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Network error updating event status.' });
     }
   };
 
   const handleViewAttendees = async (evt) => {
-    const res = await apiFetch(`/api/events/${evt.Event_id}/attendees`);
-    if (res.ok) setAttendeesModal({ event: evt, tickets: await res.json() });
+    try {
+      const res = await apiFetch(`/api/events/${evt.Event_id}/attendees`);
+      const data = await res.json();
+      if (res.ok) {
+        setAttendeesModal({ event: evt, tickets: data });
+      } else {
+        setBanner({ type: 'error', text: data.error || 'You are not authorized to view attendees for this event.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Network error loading attendees.' });
+    }
   };
 
   const runScanValue = async (rawValue) => {
@@ -160,20 +176,37 @@ const ManagePortal = () => {
 
   const handlePostAnnouncement = async (e) => {
     e.preventDefault();
-    const res = await apiFetch('/api/announcements', {
-      method: 'POST',
-      body: JSON.stringify(annForm)
-    });
-    if (res.ok) {
-      setAnnForm((prev) => ({ ...prev, Title: '', Message: '' }));
-      setBanner({ type: 'success', text: 'Announcement published to unified campus feed.' });
-      fetchData();
+    try {
+      const res = await apiFetch('/api/announcements', {
+        method: 'POST',
+        body: JSON.stringify(annForm)
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setAnnForm((prev) => ({ ...prev, Title: '', Message: '' }));
+        setBanner({ type: 'success', text: 'Announcement published to unified campus feed.' });
+        fetchData();
+      } else {
+        setBanner({ type: 'error', text: data.error || 'Could not publish announcement.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Network error publishing announcement.' });
     }
   };
 
   const handleDeleteAnnouncement = async (id) => {
-    const res = await apiFetch(`/api/announcements/${id}`, { method: 'DELETE' });
-    if (res.ok) fetchData();
+    try {
+      const res = await apiFetch(`/api/announcements/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok) {
+        setBanner({ type: 'success', text: 'Announcement removed.' });
+        fetchData();
+      } else {
+        setBanner({ type: 'error', text: data.error || 'Could not remove announcement.' });
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Network error removing announcement.' });
+    }
   };
 
   const handleProposeClub = async (e) => {
@@ -205,6 +238,9 @@ const ManagePortal = () => {
   const managedClubs = clubs.filter(
     (c) => c.Status === 'Approved' && (user?.role === 'Admin' || c.Lead_user_id === user?.id)
   );
+  const canManageEvent = (evt) =>
+    user?.role === 'Admin' || evt.Created_by === user?.id || evt.Club?.Lead_user_id === user?.id;
+  const visibleEvents = isFaculty ? events : events.filter((evt) => canManageEvent(evt));
   const pendingProposals = events.filter((e) => e.Approval_status === 'Pending');
   const pendingStudents = students.filter((s) => s.Status === 'Pending');
 
@@ -216,7 +252,7 @@ const ManagePortal = () => {
         { id: 'announcements', label: 'DEPARTMENT NOTICES', icon: Megaphone },
       ]
     : [
-        { id: 'events', label: `MY & CLUB EVENTS (${events.length})`, icon: Calendar },
+        { id: 'events', label: `MY & CLUB EVENTS (${visibleEvents.length})`, icon: Calendar },
         { id: 'payments', label: 'PAYMENTS & UTR', icon: IndianRupee },
         { id: 'scanner', label: 'VENUE CHECK-IN', icon: Scan },
         { id: 'announcements', label: 'CLUB NOTICES', icon: Megaphone },
@@ -258,11 +294,14 @@ const ManagePortal = () => {
       </div>
 
       {banner && (
-        <div className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between ${
-          banner.type === 'error' ? 'bg-red-50 border-red-200 text-red-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-        }`}>
+        <div
+          role="alert"
+          className={`fixed bottom-5 right-5 z-[60] max-w-sm p-4 rounded-2xl border shadow-2xl text-xs font-bold flex items-center justify-between gap-3 ${
+            banner.type === 'error' ? 'bg-red-50 border-red-300 text-red-800' : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+          }`}
+        >
           <span>{banner.text}</span>
-          <button onClick={() => setBanner(null)} className="cursor-pointer"><X size={14} /></button>
+          <button onClick={() => setBanner(null)} aria-label="Dismiss notification" className="cursor-pointer shrink-0"><X size={14} /></button>
         </div>
       )}
 
@@ -362,7 +401,13 @@ const ManagePortal = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-brand-gray-light">
-                {events.map((evt) => (
+                {visibleEvents.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-brand-gray">
+                      No events found for your clubs yet. Create an event from the Events page.
+                    </td>
+                  </tr>
+                ) : visibleEvents.map((evt) => (
                   <tr key={evt.Event_id} className="hover:bg-brand-off-white/50">
                     <td className="py-4 px-6">
                       <div className="font-bold text-brand-black">{evt.Title}</div>
@@ -381,7 +426,7 @@ const ManagePortal = () => {
                       <button onClick={() => handleViewAttendees(evt)} className="btn-pill-black btn-pill-sm">
                         ATTENDEES
                       </button>
-                      {!isFaculty && (evt.Created_by === user?.id || user?.role === 'Admin') && (
+                      {!isFaculty && canManageEvent(evt) && (
                         <button
                           onClick={() => {
                             setEditError('');
@@ -393,6 +438,7 @@ const ManagePortal = () => {
                               Start_datetime: toDatetimeLocal(evt.Start_datetime),
                               End_datetime: toDatetimeLocal(evt.End_datetime),
                               Max_capacity: evt.Max_capacity,
+                              Current_rsvps: evt.Current_rsvps || 0,
                               Status: evt.Status
                             });
                           }}
@@ -402,7 +448,7 @@ const ManagePortal = () => {
                           <Edit3 size={14} />
                         </button>
                       )}
-                      {!isFaculty && evt.Status === 'Active' && (
+                      {!isFaculty && canManageEvent(evt) && evt.Status === 'Active' && (
                         <button onClick={() => handleUpdateEventStatus(evt.Event_id, 'Cancelled')} className="btn-pill-outline btn-pill-sm">
                           CANCEL
                         </button>
@@ -540,7 +586,13 @@ const ManagePortal = () => {
                   className="input-dbtm" placeholder="Announcement details..."
                 />
               </div>
-              <button type="submit" className="btn-pill-yellow w-full justify-center">PUBLISH ANNOUNCEMENT</button>
+              <button
+                type="submit"
+                disabled={!isFaculty && managedClubs.length === 0}
+                className="btn-pill-yellow w-full justify-center disabled:opacity-50"
+              >
+                PUBLISH ANNOUNCEMENT
+              </button>
             </form>
           </div>
 
@@ -692,12 +744,19 @@ const ManagePortal = () => {
               {attendeesModal.tickets.length === 0 ? (
                 <p className="py-6 text-center text-brand-gray">No registrations yet.</p>
               ) : attendeesModal.tickets.map((t) => (
-                <div key={t.Ticket_id} className="py-2.5 flex items-center justify-between">
+                <div key={t.Ticket_id} className="py-2.5 flex items-center justify-between gap-2">
                   <div>
                     <div className="font-bold text-brand-black">{t.User?.Name}</div>
-                    <div className="font-mono text-[11px] text-brand-gray">{t.Ticket_code}</div>
+                    <div className="font-mono text-[11px] text-brand-gray">
+                      {t.Ticket_code} {t.User?.Email ? `• ${t.User.Email}` : ''}
+                    </div>
+                    {t.PaymentOrder && (
+                      <div className="text-[10px] text-amber-700 font-semibold">
+                        ₹{(Number(t.PaymentOrder.amount_paise || 0) / 100).toFixed(0)} • {t.PaymentOrder.status}
+                      </div>
+                    )}
                   </div>
-                  <span className={`pill-badge ${t.Checked_in ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-700'}`}>
+                  <span className={`pill-badge shrink-0 ${t.Checked_in ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-700'}`}>
                     {t.Checked_in ? 'CHECKED IN' : t.RSVP_status.toUpperCase()}
                   </span>
                 </div>

@@ -178,6 +178,12 @@ cd frontend && npm run build
 
 ## 9. Change Log
 
+### 2026-12-26 — Dashboard & Panel Flaw Fixes (Admin, ManagePortal, Home, Payments, Account)
+- **AdminDashboard (`frontend/src/pages/AdminDashboard.jsx`):** Added error banners across club/event/announcement/attendee handlers, switched feedback banner to a fixed bottom-right toast (`z-[60]`), updated Overview Gate Scanner copy (`CS-...`, Student & Visitor passes), fixed Edit Event capacity bounds (`min={Math.max(1, Current_rsvps)}`, `max=5000`), added a rejection-reason modal for pending user moderation, and added `can_approve_events` / `can_modify_facilities` toggles for Admin rows (`PATCH /api/users/:id/admin-permissions`).
+- **ManagePortal (`frontend/src/pages/ManagePortal.jsx`):** Scoped `Club Organizer` events table to owned/led clubs (removing cross-club `ATTENDEES`/`CANCEL` `403`s), added error banners across event/announcement handlers, switched banner to a fixed toast, disabled `PUBLISH ANNOUNCEMENT` when leading 0 approved clubs, and showed buyer email/payment status in the Attendees modal.
+- **Dashboard, PaymentOrdersPanel & AccountPage:** Filtered ended events (`End_datetime <= now`) out of `UPCOMING EVENTS` and added pass/staff badges in `frontend/src/pages/Dashboard.jsx`; added error state and UTR/ref/buyer search in `frontend/src/components/PaymentOrdersPanel.jsx`; added session load error reporting in `frontend/src/pages/AccountPage.jsx`.
+- **Verified:** `npm --prefix frontend run lint` (`0` errors, `7` warnings), `npm --prefix frontend run build` (`1.98s`), and live endpoint checks (`FE=200`, `GET /api/payments/orders`, `GET /api/auth/sessions`) passed.
+
 ### 2026-12-26 — Dedicated Map Tabs (Search / Directions / Peers) & Improved Path Geometry
 - Reorganized the `CampusMap.jsx` Wayfinder sidebar into three dedicated tabs (**Search**, **Directions**, and **Peers**) so searching venues/filters, inspecting turn-by-turn routes, and managing Peer Radar each get clean dedicated views.
 - Upgraded `calculateRoute()` in `backend/controllers/locationController.js` and the AU pedestrian walkway graph in `backend/seed.js` (22 nodes aligned to OSM buildings/junctions): deduplicated micro-segments (`<4m`), added relative turn instructions (`Bear`/`Turn left`/`Turn right`/`Continue straight`), and returned structured `stepDetails` with `maneuver` and `segmentCoords`.
