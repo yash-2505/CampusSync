@@ -16,7 +16,7 @@
 **CampusSync** is a university campus navigation, events, clubs, announcements, and consent-based peer location platform (Ahmedabad University coordinates).
 
 - **Repository:** `https://github.com/yash-2505/CampusSync` (public, branch `main`)
-- **Current Stage:** Pillars 1 & 2 complete (Auth/sessions/Gmail SMTP OTP/Indian phone/pending-registration cancel + Ticket Booking Payment Wall with Razorpay Test Mode & ₹0 Direct UPI QR/UTR, complimentary free passes for `Admin` / `Faculty/Staff` / `Club Organizer`, HMAC-signed QR passes, privacy-safe `/verify`, club-scoped atomic check-in, and `html5-qrcode` camera scanner). Pillars 3–4 remain queued (see Section 8).
+- **Current Stage:** Pillars 1, 2 & 3 complete (Auth/sessions/Gmail SMTP OTP + Ticket Booking Payment Wall, HMAC-signed QR passes, `html5-qrcode` camera scanner + MapLibre GL/OpenFreeMap live GPS, Peer Radar & AU accessible routing + Staff Open Event Access & Visitor UX hardening). Pillar 4 items remain queued (see Section 8).
 - **Workflow Preference:** Implement major pillars **one at a time** and wait for owner approval after each pillar.
 
 ---
@@ -26,7 +26,7 @@
 | Layer | Technologies |
 | :--- | :--- |
 | **Backend (`backend/`)** | Node.js (CommonJS), Express 5 (`^5.2.1`), Sequelize 6 (`^6.37.8`), SQLite (`sqlite3@^6.0.1`), Socket.io (`^4.8.3`), `jsonwebtoken`, `bcryptjs`, `nodemailer`, `qrcode`, `razorpay`, `zod`, `disposable-email-domains`, `helmet`, `compression`, `cookie-parser`, `express-rate-limit`, `cors`, `dotenv` |
-| **Frontend (`frontend/`)** | React 19 (`^19.2.8`), Vite 8 (`^8.3.0`), Tailwind CSS 3, React Router 7, Leaflet + React-Leaflet (`^1.9.4` / `^5.0.0`), `html5-qrcode`, `socket.io-client`, `gsap`, `lucide-react`, `canvas-confetti`, `oxlint` |
+| **Frontend (`frontend/`)** | React 19 (`^19.2.8`), Vite 8 (`^8.3.0`), Tailwind CSS 3, React Router 7, MapLibre GL JS (`^5.x` + OpenFreeMap vector tiles), `html5-qrcode`, `socket.io-client`, `gsap`, `lucide-react`, `canvas-confetti`, `oxlint` |
 | **Local Ports** | Frontend: `http://localhost:5173` · Backend API & Socket.io: `http://localhost:5000` |
 | **Local Data** | `backend/campussync.sqlite` (gitignored; WAL mode + `PRAGMA foreign_keys = ON`) |
 
@@ -57,6 +57,7 @@ CampusSync/
 │   └── utils/
 │       ├── mailer.js                # Nodemailer Gmail App Password SMTP helper + OTP/ticket/payment HTML templates
 │       ├── tickets.js               # CSPRNG ticket codes, HMAC-SHA256 v1 QR sign/verify, NPCI UPI URI/QR builders
+│       ├── campusBounds.js          # Ahmedabad University polygon & geofence helpers
 │       ├── tokens.js                # 15m access JWT, SHA-256 refresh cookie, HMAC OTP, CSPRNG helpers
 │       └── validation.js            # Zod schemas, normalizeIndianPhone, isDisposableEmail, payment/UTR/CSV schemas
 └── frontend/
@@ -76,7 +77,7 @@ CampusSync/
         │   ├── validation.js        # Client Indian phone normalizer & password strength evaluator
         │   └── utils.js
         ├── components/
-        │   ├── CampusMap.jsx        # Leaflet map, Dijkstra UI, Peer Radar (Socket.io auth wired)
+        │   ├── CampusMap.jsx        # MapLibre GL + OpenFreeMap live map, GPS watchPosition, Simulate Pin, Dijkstra & Peer Radar
         │   ├── QrCameraScanner.jsx  # Reusable html5-qrcode browser camera scanner (Apache-2.0, ₹0)
         │   ├── PaymentOrdersPanel.jsx # Order review, UTR approve/reject, refunds & bank CSV reconciliation
         │   ├── layout/{Navbar,Footer}.jsx
@@ -128,7 +129,7 @@ CampusSync/
 4. **Indian phone & disposable email checks:** `+91[6-9]XXXXXXXXX` normalization on client & server; 121k+ disposable domains blocked via `disposable-email-domains`.
 5. **Password & account protection:** Min 10 chars (upper, lower, digit, weak-password blocklist); `Rejected` overwrite blocked (`409`); login lockout (5 attempts / 15 min); OTP lockout (5 attempts); explicit `ACCOUNT_PENDING` / `ACCOUNT_REJECTED` / `ACCOUNT_SUSPENDED` codes.
 6. **RBAC fail-closed & cross-club scoping:** Missing `Admin` row denies privileged actions (`403`). `Faculty/Staff` see only `Pending` verified `Student` rows without `Phone`. `Club Organizer` can scan, view orders, approve/reject UTRs, view attendees, and view audit logs **only** for events they created or clubs they lead.
-7. **Atomic ticketing, seat holds & complimentary role passes:** `claimSeatAtomically()` (`UPDATE ... WHERE Current_rsvps < Max_capacity` + `SELECT changes()`) eliminates oversell races. Paid bookings hold seats for `SEAT_HOLD_MINUTES` (10 min); sweeper expires only `Created` orders (never `PendingVerification` UTRs). Paid events never auto-promote waitlisted tickets for free and reject past `End_datetime` values on creation. `Admin`, `Faculty/Staff`, and `Club Organizer` receive complimentary free passes (`effective_price_paise: 0`, `amount_paise: 0`, `order_id: null`, zero `Payment_Orders`) on both free and paid events; `Student` and `Visitor` go through the normal payment wall on paid events.
+7. **Atomic ticketing, seat holds & staff open event access:** `claimSeatAtomically()` (`UPDATE ... WHERE Current_rsvps < Max_capacity` + `SELECT changes()`) eliminates oversell races. Paid bookings hold seats for `SEAT_HOLD_MINUTES` (10 min); sweeper expires only `Created` orders (never `PendingVerification` UTRs). Paid events never auto-promote waitlisted tickets for free and reject past `End_datetime` values on creation. Campus staff (`Admin`, `Faculty/Staff`, `Club Organizer`) always have open entry to events without needing passes (the `Allowed Roles` UI is removed and staff booking requests are rejected with `400 staffOpenAccess`); passes apply exclusively to `Student` and `Visitor` accounts.
 8. **NPCI-compliant UPI & HMAC-verified gateways:** Personal P2P UPI QR URIs omit `tr=`/`mc=`; merchant P2M VPAs include `tr=`. Razorpay verify & raw-body webhooks verify HMAC-SHA256 (`timingSafeEqual`) with `Payment_Webhook_Events` deduplication. Duplicate UTRs return `409`; rejecting UTR releases held seats atomically.
 9. **Signed QR passes, privacy-safe verify & atomic gate scan:** Opaque `CS-...` codes + `v1.<payload>.<hmac>` QR tokens signed by `TICKET_SIGNING_SECRET`. Waitlist promotions rotate `qr_token_jti` (invalidating old QR). Anonymous `/verify` strips attendee PII (`piiVisible: false`). `scanTicket` uses atomic conditional `UPDATE ... WHERE Checked_in = 0` (no double entry); cancelling checked-in tickets returns `409`.
 10. **Socket.io auth & SQLite integrity:** `io.use` verifies JWT, `token_version`, `Active`, `email_verified`, denies `Visitor`, binds `socket.data.user.id`. `PRAGMA foreign_keys = ON` + `WAL` run via `pool.afterCreate`.
@@ -165,8 +166,8 @@ cd frontend && npm run build
 ```
 
 ### Upcoming Pillars (Pending Owner Approval One by One)
-- **Pillar 3 — Live Map Overhaul (Next):** Migrate OSM tiles (`tile.openstreetmap.org`) to **MapLibre GL JS + OpenFreeMap** vector tiles; real-world SVG teardrop POI icons (cafe, lab, library, academic, sports, health, events, gate); `watchPosition` GPS + accuracy ring + **Manual Static Location pin** (`Simulated` mode); server-enforced `AU_BOUNDARY_POLYGON` geofence + opt-in privacy picker (`All Campus Members` / `Club Members` / `Share-Code Friends`); GPS/pin-origin Dijkstra routing with distance, walk time, steps, elevator/ramp edges (`avoidStairs=true` fix), explicit `422` on disconnected graphs, `/map?to=` auto-routing, venue event popups, mobile drawer fix.
-- **Pillar 4 — Remaining Production Essentials (Planned):** `Event.Category` column, remaining cross-club auth fixes (`createEvent`, `createAnnouncement`), Admin map-graph/category CRUD, Neon Serverless Postgres migration, Vitest/Supertest/Playwright + GitHub Actions, self-hosted fonts/assets, 8 baseline `oxlint` warnings cleanup & code splitting (`>500 kB` chunk warning), Cloudflare Turnstile, Google OAuth 2.0 optional login.
+- **Pillar 3 — Live Map Overhaul (Complete):** Migrated OSM raster tiles to **MapLibre GL JS + OpenFreeMap** vector tiles with offline style fallback; XSS-safe SVG teardrop POI markers; `watchPosition` live GPS + accuracy ring + **Simulate Pin** mode; server-enforced AU geofence (`backend/utils/campusBounds.js`) + 60s P2P expiry broadcast; GPS/pin-origin Dijkstra routing (`fromLat`/`fromLng`), compass bearings, elevator/ramp accessible edges (`avoidStairs=true` strict filter), explicit `422` on disconnected graphs, `/map?to=` auto-routing, venue event popups, and mobile drawer toggle.
+- **Pillar 4 — Remaining Production Essentials (Partial / Planned):** Cross-club auth fixes (`createEvent`, `createAnnouncement`), public `GET /api/clubs` PII fix, `updateEvent` capacity/payment-order lock, and Vite chunk splitting are complete. Remaining: `Event.Category` column, Admin map-graph/category CRUD, Neon Serverless Postgres migration, Vitest/Supertest/Playwright + GitHub Actions, self-hosted fonts/assets, baseline `oxlint` warnings cleanup, Cloudflare Turnstile, Google OAuth 2.0 optional login.
 
 ### Explicitly Flagged Non-Free / Caveat Items
 - Live automated Indian PG settlement (cards/netbanking/wallets/instant webhooks): ~1.95–2.00% + 18% GST after welcome waivers; requires KYC/PAN/GST.
@@ -176,6 +177,12 @@ cd frontend && npm run build
 ---
 
 ## 9. Change Log
+
+### 2026-12-26 — Deployment Hardening, Visitor Flows, Staff Open Event Access & Real-Time Map Overhaul
+- **Security & Deployment Hardening:** Added `COOKIE_SAME_SITE` / `COOKIE_SECURE` validation in `backend/config/env.js`; disabled `x-powered-by`, unified Socket.io CORS with `corsOptions`, and added `SIGINT`/`SIGTERM` graceful shutdown + 60s P2P expiry sweeps in `backend/index.js`; enforced cross-club ownership in `createEvent` (`backend/controllers/eventController.js`) and scope/club ownership in `createAnnouncement` (`backend/controllers/announcementController.js`); prevented lowering `Max_capacity` below `Current_rsvps` or mutating paid event config after orders exist; removed public club lead `Email` PII leak in `GET /api/clubs` (`backend/controllers/clubController.js`); validated coordinate/category bounds in `locationController.js`; configured Rolldown `manualChunks` in `frontend/vite.config.js`.
+- **Staff Open Access & Visitor Seamlessness:** Removed the `Allowed Roles` section from the Publish Event modal in `frontend/src/pages/Events.jsx` and updated `eventController.js` + `Events.jsx` + `Navbar.jsx` so campus staff (`Admin`, `Faculty/Staff`, `Club Organizer`) always have open entry without passes while passes are issued exclusively to `Student` and `Visitor` accounts. Preserved `?redirect=` / `location.state.from` across `Events.jsx` → `Login.jsx` → `Register.jsx` so Visitors return to booking/passes instead of being hijacked to `/map`; updated `Dashboard.jsx` & `ManagePortal.jsx` copy and club scoping.
+- **Real-Time Map Overhaul (Pillar 3):** Replaced Leaflet with **MapLibre GL JS + OpenFreeMap** vector tiles (`frontend/src/components/CampusMap.jsx`), XSS-safe SVG teardrop POI markers, `navigator.geolocation.watchPosition` live GPS + accuracy circle + Simulate Campus Pin mode, real-time Socket.io position streaming & AU geofence (`backend/utils/campusBounds.js`, `backend/controllers/p2pController.js`), live-coordinate origin Dijkstra routing with compass bearings & strict `avoidStairs=true` elevator/ramp edges (`backend/controllers/locationController.js`, `backend/seed.js`), `/map?to=` auto-routing, venue event popups, and mobile drawer toggle.
+- **Verified:** 14/14 live end-to-end API/security/routing/role checks passed, `npm --prefix frontend run lint` (`0` errors, `7` warnings), and `npm --prefix frontend run build` (`1.17s`) succeeded.
 
 ### 2026-12-25 — Complimentary Free Passes for Admin/Faculty/Organizer & Booking UX Polish
 - Added `COMPLIMENTARY_PASS_ROLES` (`Admin`, `Faculty/Staff`, `Club Organizer`) in `backend/controllers/eventController.js`: `GET /api/events` enriches responses with `is_complimentary_for_user` and `effective_price_paise` (`0` for staff/organizers, real price for `Student`/`Visitor`/anonymous); `POST /api/events/book` skips the payment wall and issues instant `Confirmed` HMAC-signed passes (`amount_paise: 0`, `order_id: null`, zero `Payment_Orders`) on paid events while returning `409 Sold Out` when full (no stranded waitlists) and upgrading any legacy `PendingPayment` holds cleanly.
