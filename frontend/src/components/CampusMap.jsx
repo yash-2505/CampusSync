@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Map as MapLibreMap, NavigationControl, Marker } from 'maplibre-gl';
+import { Map as MapLibreMap, NavigationControl, Marker, setWorkerUrl } from 'maplibre-gl';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { io } from 'socket.io-client';
+
+setWorkerUrl(maplibreWorkerUrl);
 import {
   Search,
   Navigation,
@@ -24,14 +27,27 @@ import { API_BASE, apiFetch } from '../lib/api';
 
 const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
-const OFFLINE_FALLBACK_STYLE = {
+const STREET_RASTER_STYLE = {
   version: 8,
-  sources: {},
+  sources: {
+    'carto-voyager': {
+      type: 'raster',
+      tiles: [
+        'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+        'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+        'https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png'
+      ],
+      tileSize: 256,
+      attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+    }
+  },
   layers: [
     {
-      id: 'background',
-      type: 'background',
-      paint: { 'background-color': '#f1f5f9' }
+      id: 'carto-voyager-layer',
+      type: 'raster',
+      source: 'carto-voyager',
+      minzoom: 0,
+      maxzoom: 22
     }
   ]
 };
@@ -243,6 +259,8 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const [mapReady, setMapReady] = useState(false);
+  const [styleRevision, setStyleRevision] = useState(0);
+  const [mapStyleMode, setMapStyleMode] = useState('vector'); // 'vector' | 'street'
 
   const poiMarkersRef = useRef([]);
   const nodeMarkersRef = useRef([]);
@@ -394,12 +412,15 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
 
+    let fellBackToStreet = false;
+    let vectorLoaded = false;
+
     const map = new MapLibreMap({
       container: mapContainerRef.current,
       style: OPENFREEMAP_STYLE,
       center: [AU_CENTER.lng, AU_CENTER.lat],
       zoom: 17.2,
-      pitch: 28,
+      pitch: 24,
       bearing: 0,
       minZoom: 14,
       maxZoom: 20,
@@ -422,7 +443,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
           id: 'au-boundary-fill',
           type: 'fill',
           source: 'au-boundary',
-          paint: { 'fill-color': '#F4D000', 'fill-opacity': 0.07 }
+          paint: { 'fill-color': '#F4D000', 'fill-opacity': 0.08 }
         });
         map.addLayer({
           id: 'au-boundary-line',
@@ -473,29 +494,57 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
       }
     };
 
-    map.on('load', () => {
+    const switchToStreetFallback = () => {
+      if (fellBackToStreet) return;
+      fellBackToStreet = true;
+      setMapStyleMode('street');
+      map.setStyle(STREET_RASTER_STYLE);
+    };
+
+    map.on('style.load', () => {
       ensureCustomLayers();
+      setStyleRevision((r) => r + 1);
+      setMapReady(true);
+    });
+
+    map.on('load', () => {
+      vectorLoaded = true;
+      ensureCustomLayers();
+      setStyleRevision((r) => r + 1);
       setMapReady(true);
     });
 
     map.on('error', (e) => {
-      if (e?.error?.message?.includes('Failed to fetch') && !map.isStyleLoaded()) {
-        map.setStyle(OFFLINE_FALLBACK_STYLE);
-        map.once('style.load', () => {
-          ensureCustomLayers();
-          setMapReady(true);
-        });
+      const msg = String(e?.error?.message || '');
+      if (!vectorLoaded && (msg.includes('Worker') || msg.includes('Failed to fetch') || msg.includes('AJAXError') || !map.isStyleLoaded())) {
+        switchToStreetFallback();
       }
     });
 
+    const fallbackTimer = setTimeout(() => {
+      if (!vectorLoaded) {
+        switchToStreetFallback();
+      }
+    }, 5500);
+
     mapRef.current = map;
+    setMapReady(true);
 
     return () => {
+      clearTimeout(fallbackTimer);
       map.remove();
       mapRef.current = null;
       setMapReady(false);
     };
   }, []);
+
+  const handleToggleMapStyle = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    const next = mapStyleMode === 'vector' ? 'street' : 'vector';
+    setMapStyleMode(next);
+    map.setStyle(next === 'vector' ? OPENFREEMAP_STYLE : STREET_RASTER_STYLE);
+  };
 
   // Fly to activeLocation when selected
   useEffect(() => {
@@ -730,7 +779,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
         .addTo(map);
       nodeMarkersRef.current.push(m);
     }
-  }, [activeRoutePath, routeNodes, mapReady]);
+  }, [activeRoutePath, routeNodes, mapReady, styleRevision]);
 
   // Sync User Live GPS / Simulated Pin marker + accuracy ring
   useEffect(() => {
@@ -755,7 +804,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
     userMarkerRef.current = new Marker({ element: el })
       .setLngLat([userPosition.lng, userPosition.lat])
       .addTo(map);
-  }, [userPosition, mapReady]);
+  }, [userPosition, mapReady, styleRevision]);
 
   // Sync Peer Radar markers
   useEffect(() => {
@@ -1365,6 +1414,15 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
           >
             <MapPin size={13} />
             <span>{simulatePinMode ? 'Tap Campus to Pin' : 'Simulate Pin'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleMapStyle}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold shadow-lg border transition-all cursor-pointer bg-white/95 text-brand-black border-brand-gray-light hover:border-brand-black"
+          >
+            <Layers size={13} />
+            <span>{mapStyleMode === 'vector' ? '3D Vector' : 'Street Map'}</span>
           </button>
 
           {gpsStatusText && (
