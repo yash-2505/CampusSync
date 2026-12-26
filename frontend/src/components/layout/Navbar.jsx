@@ -23,9 +23,14 @@ const Navbar = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  const isStaff = ['Admin', 'Club Organizer', 'Faculty/Staff'].includes(user?.role);
+
   const navLinks = useMemo(
-    () => [...BASE_LINKS, { label: 'MY PASSES', href: '/events?tab=my-passes' }],
-    []
+    () =>
+      isStaff
+        ? [...BASE_LINKS]
+        : [...BASE_LINKS, { label: 'MY PASSES', href: '/events?tab=my-passes' }],
+    [isStaff]
   );
 
   const currentPath = location.pathname + (location.search || '');

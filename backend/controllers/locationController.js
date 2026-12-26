@@ -15,18 +15,30 @@ function haversineMeters(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function findNearestNode(location, nodes) {
+function compassDirection(lat1, lon1, lat2, lon2) {
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const y = Math.sin(dLon) * Math.cos((lat2 * Math.PI) / 180);
+  const x =
+    Math.cos((lat1 * Math.PI) / 180) * Math.sin((lat2 * Math.PI) / 180) -
+    Math.sin((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.cos(dLon);
+  const deg = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+  const dirs = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+  return dirs[Math.round(deg / 45) % 8];
+}
+
+function findNearestNode(point, nodes) {
   let best = null;
   let bestScore = Infinity;
+  const floorPrefix = String(point.Floor_level || 'Ground').split(' ')[0].toLowerCase();
   for (const node of nodes) {
     const dist = haversineMeters(
-      Number(location.Latitude),
-      Number(location.Longitude),
+      Number(point.Latitude),
+      Number(point.Longitude),
       Number(node.Latitude),
       Number(node.Longitude)
     );
     const sameFloorBonus =
-      node.Floor_level.toLowerCase().includes(location.Floor_level.split(' ')[0].toLowerCase()) ? 0 : 15;
+      node.Floor_level.toLowerCase().includes(floorPrefix) ? 0 : 15;
     const score = dist + sameFloorBonus;
     if (score < bestScore) {
       bestScore = score;
@@ -102,14 +114,23 @@ const addLocation = async (req, res) => {
     if (!Category_id || !Name || !Building_name || !Floor_level || Latitude === undefined || Longitude === undefined) {
       return res.status(400).json({ error: 'Please provide all required location fields' });
     }
+    const lat = Number(Latitude);
+    const lng = Number(Longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return res.status(400).json({ error: 'Invalid latitude or longitude coordinates' });
+    }
+    const category = await LocationCategory.findByPk(Number(Category_id));
+    if (!category) {
+      return res.status(404).json({ error: 'Location category not found' });
+    }
 
     const newLocation = await CampusLocation.create({
-      Category_id: Number(Category_id),
+      Category_id: category.Category_id,
       Name: Name.trim(),
       Building_name: Building_name.trim(),
       Floor_level: Floor_level.trim(),
-      Latitude: Number(Latitude),
-      Longitude: Number(Longitude),
+      Latitude: lat,
+      Longitude: lng,
       Details_popup: Details_popup ? Details_popup.trim() : null
     });
 
@@ -133,13 +154,23 @@ const updateLocation = async (req, res) => {
     if (!loc) return res.status(404).json({ error: 'Location not found' });
 
     const { Category_id, Name, Building_name, Floor_level, Latitude, Longitude, Details_popup } = req.body;
+    const nextLat = Latitude !== undefined ? Number(Latitude) : Number(loc.Latitude);
+    const nextLng = Longitude !== undefined ? Number(Longitude) : Number(loc.Longitude);
+    if (!Number.isFinite(nextLat) || !Number.isFinite(nextLng) || nextLat < -90 || nextLat > 90 || nextLng < -180 || nextLng > 180) {
+      return res.status(400).json({ error: 'Invalid latitude or longitude coordinates' });
+    }
+    if (Category_id !== undefined) {
+      const cat = await LocationCategory.findByPk(Number(Category_id));
+      if (!cat) return res.status(404).json({ error: 'Location category not found' });
+    }
+
     await loc.update({
       Category_id: Category_id !== undefined ? Number(Category_id) : loc.Category_id,
       Name: Name !== undefined ? Name.trim() : loc.Name,
       Building_name: Building_name !== undefined ? Building_name.trim() : loc.Building_name,
       Floor_level: Floor_level !== undefined ? Floor_level.trim() : loc.Floor_level,
-      Latitude: Latitude !== undefined ? Number(Latitude) : loc.Latitude,
-      Longitude: Longitude !== undefined ? Number(Longitude) : loc.Longitude,
+      Latitude: nextLat,
+      Longitude: nextLng,
       Details_popup: Details_popup !== undefined ? Details_popup : loc.Details_popup
     });
 
@@ -184,68 +215,87 @@ const getPathGraph = async (req, res) => {
 
 const calculateRoute = async (req, res) => {
   try {
-    const { fromLocationId, toLocationId, avoidStairs } = req.query;
-    if (!fromLocationId || !toLocationId) {
-      return res.status(400).json({ error: 'fromLocationId and toLocationId are required' });
+    const { fromLocationId, fromLat, fromLng, toLocationId, avoidStairs } = req.query;
+    const hasCoordsOrigin = fromLat !== undefined && fromLng !== undefined && fromLat !== '' && fromLng !== '';
+    if ((!fromLocationId && !hasCoordsOrigin) || !toLocationId) {
+      return res.status(400).json({ error: 'Origin (fromLocationId or fromLat/fromLng) and toLocationId are required' });
     }
 
     const [startLoc, endLoc, nodes, edges] = await Promise.all([
-      CampusLocation.findByPk(fromLocationId),
+      fromLocationId ? CampusLocation.findByPk(fromLocationId) : Promise.resolve(null),
       CampusLocation.findByPk(toLocationId),
       MapPathNode.findAll(),
       MapPathEdge.findAll()
     ]);
 
-    if (!startLoc || !endLoc) {
+    if (!endLoc || (fromLocationId && !startLoc)) {
       return res.status(404).json({ error: 'Start or destination location not found' });
     }
 
-    if (String(fromLocationId) === String(toLocationId)) {
+    const originLat = startLoc ? Number(startLoc.Latitude) : Number(fromLat);
+    const originLng = startLoc ? Number(startLoc.Longitude) : Number(fromLng);
+    if (!Number.isFinite(originLat) || !Number.isFinite(originLng) || originLat < -90 || originLat > 90 || originLng < -180 || originLng > 180) {
+      return res.status(400).json({ error: 'Invalid origin coordinates' });
+    }
+
+    const originPoint = startLoc || {
+      Name: 'Your Current Location',
+      Building_name: 'Live Campus Position',
+      Floor_level: 'Ground Floor',
+      Latitude: originLat,
+      Longitude: originLng
+    };
+
+    if (startLoc && String(fromLocationId) === String(toLocationId)) {
       return res.json({
         from: startLoc.Name,
         to: endLoc.Name,
         distance: 0,
         duration: 0,
         hasStairs: false,
-        coordinates: [[Number(startLoc.Latitude), Number(startLoc.Longitude)]],
+        stairFreeRequested: avoidStairs === 'true',
+        coordinates: [[originLat, originLng]],
         nodes: [],
         steps: [`You are already at ${startLoc.Name} (${startLoc.Building_name}).`]
       });
     }
 
     if (nodes.length === 0 || edges.length === 0) {
-      const dist = Math.round(haversineMeters(Number(startLoc.Latitude), Number(startLoc.Longitude), Number(endLoc.Latitude), Number(endLoc.Longitude)));
+      const dist = Math.round(haversineMeters(originLat, originLng, Number(endLoc.Latitude), Number(endLoc.Longitude)));
+      const dir = compassDirection(originLat, originLng, Number(endLoc.Latitude), Number(endLoc.Longitude));
       return res.json({
-        from: startLoc.Name,
+        from: originPoint.Name,
         to: endLoc.Name,
         distance: dist,
         duration: Math.max(1, Math.round(dist / 75)),
-        hasStairs: startLoc.Floor_level !== endLoc.Floor_level,
+        hasStairs: originPoint.Floor_level !== endLoc.Floor_level,
+        stairFreeRequested: avoidStairs === 'true',
         coordinates: [
-          [Number(startLoc.Latitude), Number(startLoc.Longitude)],
+          [originLat, originLng],
           [Number(endLoc.Latitude), Number(endLoc.Longitude)]
         ],
         nodes: [],
         steps: [
-          `Exit ${startLoc.Building_name} (${startLoc.Floor_level})`,
-          `Walk toward ${endLoc.Building_name}`,
+          startLoc ? `Exit ${startLoc.Building_name} (${startLoc.Floor_level})` : 'Start from your current position',
+          `Head ${dir} (~${dist}m) toward ${endLoc.Building_name}`,
           `Arrive at ${endLoc.Name} (${endLoc.Floor_level})`
         ]
       });
     }
 
-    const startNode = findNearestNode(startLoc, nodes);
+    const startNode = findNearestNode(originPoint, nodes);
     const endNode = findNearestNode(endLoc, nodes);
+    const preferStairFree = avoidStairs === 'true';
 
-    // Build adjacency list
+    // Build adjacency list (strictly exclude stairs when avoidStairs=true)
     const nodeMap = new Map(nodes.map((n) => [n.Node_id, n]));
     const adj = new Map();
     for (const n of nodes) adj.set(n.Node_id, []);
     for (const e of edges) {
-      const penalty = avoidStairs === 'true' && e.is_stairs ? 5000 : 0;
+      if (preferStairFree && e.is_stairs) continue;
       adj.get(e.source_node_id)?.push({
         to: e.target_node_id,
-        weight: Number(e.distance_meters) + penalty,
+        weight: Number(e.distance_meters),
         distance: Number(e.distance_meters),
         is_stairs: Boolean(e.is_stairs)
       });
@@ -270,7 +320,7 @@ const calculateRoute = async (req, res) => {
           current = id;
         }
       }
-      if (current === null || current === endNode.Node_id) break;
+      if (current === null || current === endNode.Node_id || minD === Infinity) break;
       unvisited.delete(current);
 
       for (const neighbor of adj.get(current) || []) {
@@ -284,6 +334,14 @@ const calculateRoute = async (req, res) => {
       }
     }
 
+    if (startNode.Node_id !== endNode.Node_id && !prev.has(endNode.Node_id)) {
+      return res.status(422).json({
+        error: preferStairFree
+          ? 'No stair-free accessible route connects these two locations yet.'
+          : 'No connected campus walkway found between these two locations.'
+      });
+    }
+
     // Reconstruct path
     const pathIds = [];
     let curr = endNode.Node_id;
@@ -295,8 +353,12 @@ const calculateRoute = async (req, res) => {
 
     let totalMeters = 0;
     let hasStairs = false;
-    const steps = [`Exit ${startLoc.Name} (${startLoc.Building_name} • ${startLoc.Floor_level})`];
-    const coordinates = [[Number(startLoc.Latitude), Number(startLoc.Longitude)]];
+    const steps = [
+      startLoc
+        ? `Start at ${startLoc.Name} (${startLoc.Building_name} • ${startLoc.Floor_level})`
+        : 'Start from your live campus position'
+    ];
+    const coordinates = [[originLat, originLng]];
     const pathNodes = [];
 
     for (let i = 0; i < pathIds.length; i++) {
@@ -312,36 +374,55 @@ const calculateRoute = async (req, res) => {
       coordinates.push([Number(node.Latitude), Number(node.Longitude)]);
 
       if (i > 0) {
+        const prevNode = nodeMap.get(pathIds[i - 1]);
         const edge = prevEdge.get(pathIds[i]);
         if (edge) {
           totalMeters += edge.distance;
+          const dir = prevNode
+            ? compassDirection(Number(prevNode.Latitude), Number(prevNode.Longitude), Number(node.Latitude), Number(node.Longitude))
+            : 'ahead';
           if (edge.is_stairs) {
             hasStairs = true;
-            steps.push(`Take stairs/elevator (${Math.round(edge.distance)}m) via ${node.Node_name} to ${node.Floor_level}`);
+            steps.push(`Take stairs (${Math.round(edge.distance)}m) via ${node.Node_name} to ${node.Floor_level}`);
+          } else if (prevNode && prevNode.Floor_level !== node.Floor_level) {
+            steps.push(`Take elevator/ramp (${Math.round(edge.distance)}m) via ${node.Node_name} to ${node.Floor_level}`);
           } else {
-            steps.push(`Walk ${Math.round(edge.distance)}m along ${node.Node_name}`);
+            steps.push(`Walk ${Math.round(edge.distance)}m ${dir} toward ${node.Node_name}`);
           }
         }
       } else {
-        steps.push(`Head to ${node.Node_name} (${node.Floor_level})`);
+        const entryDist = Math.round(haversineMeters(originLat, originLng, Number(node.Latitude), Number(node.Longitude)));
+        const dir = compassDirection(originLat, originLng, Number(node.Latitude), Number(node.Longitude));
+        if (entryDist >= 8) {
+          totalMeters += entryDist;
+          steps.push(`Head ${entryDist}m ${dir} to ${node.Node_name} (${node.Floor_level})`);
+        } else {
+          steps.push(`Enter ${node.Node_name} (${node.Floor_level})`);
+        }
       }
     }
+
+    const exitDist = Math.round(
+      haversineMeters(Number(endNode.Latitude), Number(endNode.Longitude), Number(endLoc.Latitude), Number(endLoc.Longitude))
+    );
+    if (exitDist >= 8) totalMeters += exitDist;
 
     coordinates.push([Number(endLoc.Latitude), Number(endLoc.Longitude)]);
     steps.push(`Arrive at ${endLoc.Name} (${endLoc.Building_name} • ${endLoc.Floor_level})`);
 
     const roundedMeters = Math.round(totalMeters) || Math.round(haversineMeters(
-      Number(startLoc.Latitude), Number(startLoc.Longitude),
+      originLat, originLng,
       Number(endLoc.Latitude), Number(endLoc.Longitude)
     ));
     const walkMinutes = Math.max(1, Math.round(roundedMeters / 75));
 
     res.json({
-      from: startLoc.Name,
+      from: originPoint.Name,
       to: endLoc.Name,
       distance: roundedMeters,
       duration: walkMinutes,
       hasStairs,
+      stairFreeRequested: preferStairFree,
       coordinates,
       nodes: pathNodes,
       steps

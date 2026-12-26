@@ -60,7 +60,7 @@ const Dashboard = () => {
     {
       icon: <Radio size={20} />,
       title: 'Peer Location Radar',
-      desc: 'Share time-bound live locations with classmates via encrypted Socket.io peer sessions.',
+      desc: 'Campus members can share time-bound live locations with classmates via encrypted Socket.io sessions.',
       image: campusMedia.capabilities.peerRadar
     },
     {
@@ -180,7 +180,7 @@ const Dashboard = () => {
         <div className="section-container">
           <div className="max-w-4xl">
             <p className="heading-display text-2xl sm:text-3xl lg:text-4xl text-brand-black leading-tight">
-              WE CONNECT STUDENTS TO EVERY BUILDING, EVENT, AND OPPORTUNITY ACROSS CAMPUS — <span className="text-brand-yellow">POWERED BY REAL-TIME DATA.</span>
+              WE CONNECT STUDENTS, FACULTY, AND CAMPUS VISITORS TO EVERY BUILDING, EVENT, AND OPPORTUNITY — <span className="text-brand-yellow">POWERED BY REAL-TIME DATA.</span>
             </p>
             <Link to="/map" className="inline-flex items-center gap-2 mt-6 text-sm font-bold text-brand-black border-b-2 border-brand-black hover:border-brand-yellow hover:text-brand-yellow transition-colors">
               EXPLORE THE CAMPUS MAP <ArrowRight size={14} />
@@ -370,7 +370,7 @@ const Dashboard = () => {
                 key={evt.Event_id || i}
                 className="card-dbtm cursor-pointer reveal"
                 style={{ transitionDelay: `${i * 0.08}s` }}
-                onClick={() => navigate('/events')}
+                onClick={() => navigate(`/events?q=${encodeURIComponent(evt.Title || '')}`)}
               >
                 <div className="relative h-52 overflow-hidden">
                   <img

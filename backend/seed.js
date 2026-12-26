@@ -207,48 +207,48 @@ async function seed() {
     const locations = await CampusLocation.bulkCreate([
       {
         Category_id: catAcademic.Category_id,
-        Name: 'SEAS & GICT Building',
-        Building_name: 'School of Engineering & Applied Science',
+        Name: 'School of Engineering & Applied Science (SEAS / GICT)',
+        Building_name: 'SEAS & GICT Building',
         Floor_level: '2nd Floor',
-        Latitude: 23.0373,
+        Latitude: 23.0375,
         Longitude: 72.5522,
-        Details_popup: 'Home of Computer Science, Software Engineering Labs, and Seminar Hall 201. Open 7:30 AM - 9:00 PM.'
+        Details_popup: 'Computer Science, Software Engineering Labs, Seminar Hall 201, and the AU Auditorium wing. Open 7:30 AM - 9:00 PM.'
       },
       {
         Category_id: catAcademic.Category_id,
         Name: 'School of Arts & Sciences (SAS)',
         Building_name: 'Central Campus — SAS Block',
         Floor_level: '1st Floor',
-        Latitude: 23.0375,
-        Longitude: 72.5537,
+        Latitude: 23.0376,
+        Longitude: 72.5536,
         Details_popup: 'Main SAS lecture galleries, interdisciplinary studios, and the central auditorium.'
       },
       {
         Category_id: catFood.Category_id,
-        Name: 'University Centre & Student Cafeteria',
+        Name: 'University Centre (UC) & Student Cafeteria',
         Building_name: 'University Centre (UC)',
         Floor_level: 'Ground Floor',
         Latitude: 23.0384,
         Longitude: 72.5522,
-        Details_popup: 'Student dining hall, coffee patio, club activity lounges, and cultural performance amphitheater.'
+        Details_popup: 'Student dining hall, coffee patio, club activity lounges, and cultural performance amphitheatre.'
       },
       {
         Category_id: catLibrary.Category_id,
         Name: 'AU Central Library & Knowledge Commons',
         Building_name: 'Central Academic Commons',
         Floor_level: '1st Floor',
-        Latitude: 23.0365,
+        Latitude: 23.0366,
         Longitude: 72.5526,
         Details_popup: 'Quiet reading zones, digital research pods, IEEE/ACM archive access, and high-speed campus Wi-Fi.'
       },
       {
         Category_id: catTech.Category_id,
-        Name: 'Prayas Shala & Robotics MakerSpace',
-        Building_name: 'SEAS Workshop Annex',
+        Name: 'Prayas Shala & VentureStudio MakerSpace',
+        Building_name: 'SEAS Workshop & VentureStudio Annex',
         Floor_level: 'Ground Floor',
-        Latitude: 23.0378,
+        Latitude: 23.0379,
         Longitude: 72.5515,
-        Details_popup: '3D printers, laser cutters, drone flight bay, and embedded PCB prototyping benches.'
+        Details_popup: '3D printers, laser cutters, drone flight bay, VentureStudio incubator, and embedded PCB prototyping benches.'
       },
       {
         Category_id: catAcademic.Category_id,
@@ -256,7 +256,7 @@ async function seed() {
         Building_name: 'East Campus — AMSOM Wing',
         Floor_level: '2nd Floor',
         Latitude: 23.0370,
-        Longitude: 72.5541,
+        Longitude: 72.5540,
         Details_popup: 'Management lecture theaters, case-study rooms, and Career Development Cell offices.'
       },
       {
@@ -270,26 +270,26 @@ async function seed() {
       },
       {
         Category_id: catTech.Category_id,
-        Name: 'Central Quad Robotics Test Track',
+        Name: 'AU Central Plaza & Amphitheatre',
         Building_name: 'AU Central Courtyard',
         Floor_level: 'Ground Floor',
-        Latitude: 23.0368,
-        Longitude: 72.5531,
-        Details_popup: 'Autonomous rover obstacle track and outdoor telemetry demo area.'
+        Latitude: 23.0369,
+        Longitude: 72.5530,
+        Details_popup: 'Central campus quadrangle, open-air amphitheatre, and outdoor robotics/rover demo court.'
       },
       {
         Category_id: catHealth.Category_id,
-        Name: 'Campus Wellness & Student Support',
+        Name: 'Student Wellness & Administration Wing',
         Building_name: 'Central Administration Wing',
         Floor_level: '1st Floor',
-        Latitude: 23.0361,
-        Longitude: 72.5532,
-        Details_popup: 'First aid clinic, student counseling, registrar helpdesk, and ID support.'
+        Latitude: 23.0362,
+        Longitude: 72.5533,
+        Details_popup: 'First aid clinic, student counseling, registrar helpdesk, and campus ID support.'
       },
       {
         Category_id: catHealth.Category_id,
-        Name: 'University Road Main Gate & Reception',
-        Building_name: 'North Campus Entrance',
+        Name: 'University Road Main Gate & Visitor Reception',
+        Building_name: 'North Campus Entrance (Commerce Six Rd)',
         Floor_level: 'Ground Floor',
         Latitude: 23.0386,
         Longitude: 72.5536,
@@ -404,48 +404,64 @@ async function seed() {
 
     // 7. Event_Tickets & Turnstile_Audit_Log intentionally start empty (all bought passes cleared)
 
-    // 8. Seed AU Campus Wayfinding Graph: 14 Map_Path_Nodes + 42 Map_Path_Edge rows strictly inside AU
+    // 8. Seed AU Campus Wayfinding Graph: 19 Map_Path_Nodes (incl. Elevators/Ramps) + bidirectional edges inside AU
     console.log('Seeding AU Map Path Nodes & Edges for Dijkstra Wayfinding...');
     const nodes = await MapPathNode.bulkCreate([
       { Node_name: 'AU Central Quad Walkway', Latitude: 23.0371, Longitude: 72.5528, Connected_nodes: '[]', Floor_level: 'Ground Floor' },           // 1
-      { Node_name: 'GICT Ground Entrance Lobby', Latitude: 23.0373, Longitude: 72.5522, Connected_nodes: '[]', Floor_level: 'Ground Floor' },        // 2
-      { Node_name: 'GICT 2F Seminar Corridor', Latitude: 23.0373, Longitude: 72.5521, Connected_nodes: '[]', Floor_level: '2nd Floor' },           // 3
-      { Node_name: 'SAS Courtyard Steps', Latitude: 23.0375, Longitude: 72.5535, Connected_nodes: '[]', Floor_level: 'Ground Floor' },               // 4
-      { Node_name: 'SAS 1F Auditorium Gallery', Latitude: 23.0375, Longitude: 72.5537, Connected_nodes: '[]', Floor_level: '1st Floor' },          // 5
+      { Node_name: 'SEAS / GICT Ground Entrance Lobby', Latitude: 23.0375, Longitude: 72.5522, Connected_nodes: '[]', Floor_level: 'Ground Floor' }, // 2
+      { Node_name: 'SEAS / GICT 2F Seminar Corridor', Latitude: 23.0375, Longitude: 72.5521, Connected_nodes: '[]', Floor_level: '2nd Floor' },    // 3
+      { Node_name: 'SAS Courtyard Walkway', Latitude: 23.0376, Longitude: 72.5535, Connected_nodes: '[]', Floor_level: 'Ground Floor' },             // 4
+      { Node_name: 'SAS 1F Auditorium Gallery', Latitude: 23.0376, Longitude: 72.5536, Connected_nodes: '[]', Floor_level: '1st Floor' },          // 5
       { Node_name: 'University Centre Atrium', Latitude: 23.0384, Longitude: 72.5522, Connected_nodes: '[]', Floor_level: 'Ground Floor' },          // 6
-      { Node_name: 'Central Library Plaza & Steps', Latitude: 23.0365, Longitude: 72.5526, Connected_nodes: '[]', Floor_level: '1st Floor' },     // 7
-      { Node_name: 'Prayas Shala Workshop Path', Latitude: 23.0378, Longitude: 72.5515, Connected_nodes: '[]', Floor_level: 'Ground Floor' },        // 8
-      { Node_name: 'AMSOM Ground Arcade', Latitude: 23.0370, Longitude: 72.5540, Connected_nodes: '[]', Floor_level: 'Ground Floor' },               // 9
-      { Node_name: 'AMSOM 2F Lecture Hallway', Latitude: 23.0370, Longitude: 72.5541, Connected_nodes: '[]', Floor_level: '2nd Floor' },           // 10
+      { Node_name: 'Central Library Plaza 1F', Latitude: 23.0366, Longitude: 72.5526, Connected_nodes: '[]', Floor_level: '1st Floor' },             // 7
+      { Node_name: 'Prayas Shala & VentureStudio Path', Latitude: 23.0379, Longitude: 72.5515, Connected_nodes: '[]', Floor_level: 'Ground Floor' }, // 8
+      { Node_name: 'AMSOM Ground Arcade', Latitude: 23.0370, Longitude: 72.5539, Connected_nodes: '[]', Floor_level: 'Ground Floor' },               // 9
+      { Node_name: 'AMSOM 2F Lecture Hallway', Latitude: 23.0370, Longitude: 72.5540, Connected_nodes: '[]', Floor_level: '2nd Floor' },           // 10
       { Node_name: 'Sports Complex North Walkway', Latitude: 23.0361, Longitude: 72.5515, Connected_nodes: '[]', Floor_level: 'Ground Floor' },      // 11
-      { Node_name: 'Robotics Test Quad Fork', Latitude: 23.0368, Longitude: 72.5531, Connected_nodes: '[]', Floor_level: 'Ground Floor' },           // 12
-      { Node_name: 'Wellness & Admin Pathway', Latitude: 23.0361, Longitude: 72.5532, Connected_nodes: '[]', Floor_level: '1st Floor' },           // 13
-      { Node_name: 'North University Rd Gate Plaza', Latitude: 23.0386, Longitude: 72.5536, Connected_nodes: '[]', Floor_level: 'Ground Floor' }      // 14
+      { Node_name: 'Central Plaza & Amphitheatre Fork', Latitude: 23.0369, Longitude: 72.5530, Connected_nodes: '[]', Floor_level: 'Ground Floor' }, // 12
+      { Node_name: 'Wellness & Admin Wing 1F', Latitude: 23.0362, Longitude: 72.5533, Connected_nodes: '[]', Floor_level: '1st Floor' },             // 13
+      { Node_name: 'Main Gate Plaza (Commerce Six Rd)', Latitude: 23.0386, Longitude: 72.5536, Connected_nodes: '[]', Floor_level: 'Ground Floor' }, // 14
+      { Node_name: 'SEAS / GICT Accessible Lift', Latitude: 23.0374, Longitude: 72.5522, Connected_nodes: '[]', Floor_level: 'Ground Floor' },       // 15
+      { Node_name: 'SAS Accessible Lift', Latitude: 23.0375, Longitude: 72.5536, Connected_nodes: '[]', Floor_level: 'Ground Floor' },               // 16
+      { Node_name: 'AMSOM Accessible Lift', Latitude: 23.0370, Longitude: 72.5540, Connected_nodes: '[]', Floor_level: 'Ground Floor' },             // 17
+      { Node_name: 'Central Library Accessible Ramp', Latitude: 23.0367, Longitude: 72.5527, Connected_nodes: '[]', Floor_level: 'Ground Floor' },   // 18
+      { Node_name: 'Admin Wing Accessible Lift', Latitude: 23.0363, Longitude: 72.5532, Connected_nodes: '[]', Floor_level: 'Ground Floor' }         // 19
     ]);
 
     // Bidirectional weighted edges (distance in meters, is_stairs flag)
     const rawEdges = [
-      [1, 2, 65, false],   // Central Quad -> GICT Ground
-      [2, 3, 22, true],    // GICT Ground -> GICT 2F (stairs/lift)
+      [1, 2, 65, false],   // Central Quad -> SEAS/GICT Ground
+      [2, 3, 22, true],    // SEAS/GICT Ground -> 2F (stairs)
+      [2, 15, 10, false],  // SEAS/GICT Ground -> Lift
+      [15, 3, 24, false],  // SEAS/GICT Lift -> 2F (stair-free)
       [1, 4, 84, false],   // Central Quad -> SAS Ground
-      [4, 5, 24, true],    // SAS Ground -> SAS 1F Auditorium
+      [4, 5, 24, true],    // SAS Ground -> 1F Auditorium (stairs)
+      [4, 16, 10, false],  // SAS Ground -> Lift
+      [16, 5, 26, false],  // SAS Lift -> 1F (stair-free)
       [1, 6, 158, false],  // Central Quad -> University Centre
-      [2, 6, 122, false],  // GICT Ground -> University Centre
-      [2, 8, 90, false],   // GICT Ground -> Prayas Shala
-      [6, 8, 98, false],   // University Centre -> Prayas Shala
+      [2, 6, 118, false],  // SEAS/GICT Ground -> University Centre
+      [2, 8, 86, false],   // SEAS/GICT Ground -> Prayas Shala
+      [6, 8, 94, false],   // University Centre -> Prayas Shala
       [6, 14, 145, false], // University Centre -> Main Gate
-      [4, 14, 124, false], // SAS Ground -> Main Gate
+      [4, 14, 120, false], // SAS Ground -> Main Gate
       [4, 9, 76, false],   // SAS Ground -> AMSOM Ground
-      [9, 10, 26, true],   // AMSOM Ground -> AMSOM 2F
-      [1, 12, 46, false],  // Central Quad -> Robotics Courtyard
-      [12, 4, 88, false],  // Robotics Courtyard -> SAS Ground
-      [12, 7, 62, true],   // Robotics Courtyard -> Central Library 1F
-      [1, 7, 70, true],    // Central Quad -> Central Library 1F
+      [9, 10, 26, true],   // AMSOM Ground -> 2F (stairs)
+      [9, 17, 10, false],  // AMSOM Ground -> Lift
+      [17, 10, 28, false], // AMSOM Lift -> 2F (stair-free)
+      [1, 12, 42, false],  // Central Quad -> Central Plaza
+      [12, 4, 88, false],  // Central Plaza -> SAS Ground
+      [12, 7, 58, true],   // Central Plaza -> Central Library 1F (stairs)
+      [1, 7, 68, true],    // Central Quad -> Central Library 1F (stairs)
+      [1, 18, 48, false],  // Central Quad -> Library Ramp
+      [12, 18, 40, false], // Central Plaza -> Library Ramp
+      [18, 7, 34, false],  // Library Ramp -> Central Library 1F (stair-free)
       [7, 11, 120, false], // Library -> Sports Complex
-      [2, 11, 152, false], // GICT Ground -> Sports Complex
-      [12, 13, 80, true],  // Robotics Courtyard -> Wellness & Support 1F
+      [2, 11, 155, false], // SEAS/GICT Ground -> Sports Complex
+      [12, 13, 80, true],  // Central Plaza -> Wellness & Support 1F (stairs)
+      [12, 19, 68, false], // Central Plaza -> Admin Wing Lift
+      [19, 13, 24, false], // Admin Wing Lift -> Wellness & Support 1F (stair-free)
       [7, 13, 76, false],  // Library 1F -> Wellness 1F (level corridor)
-      [9, 12, 95, false]   // AMSOM Ground -> Robotics Courtyard
+      [9, 12, 95, false]   // AMSOM Ground -> Central Plaza
     ];
 
     const edgeRows = [];

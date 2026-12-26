@@ -21,6 +21,9 @@ export const Login = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { login } = useAuth();
+  const searchParams = new URLSearchParams(location.search);
+  const rawRedirect = searchParams.get('redirect') || location.state?.from || '';
+  const safeRedirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '';
 
   const [email, setEmail] = useState(() => location.state?.email || '');
   const [password, setPassword] = useState('');
@@ -71,7 +74,8 @@ export const Login = () => {
       const data = await res.json();
       if (res.ok && data.accessToken && data.user) {
         login(data.user, data.accessToken, data.csrfToken || null);
-        if (data.user.role === 'Admin') navigate('/admin');
+        if (safeRedirect) navigate(safeRedirect);
+        else if (data.user.role === 'Admin') navigate('/admin');
         else if (data.user.role === 'Visitor') navigate('/map');
         else navigate('/');
       } else if (data.code === 'EMAIL_NOT_VERIFIED') {
@@ -331,7 +335,10 @@ export const Login = () => {
 
             <div className="text-center text-xs text-brand-gray pt-2 border-t border-brand-gray-light">
               New to CampusSync?{' '}
-              <Link to="/register" className="font-bold text-brand-black hover:text-amber-600 transition-colors">
+              <Link
+                to={safeRedirect ? `/register?redirect=${encodeURIComponent(safeRedirect)}` : '/register'}
+                className="font-bold text-brand-black hover:text-amber-600 transition-colors"
+              >
                 Create an account
               </Link>
             </div>

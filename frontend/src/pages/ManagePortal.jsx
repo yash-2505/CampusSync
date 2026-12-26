@@ -70,8 +70,11 @@ const ManagePortal = () => {
     if (clubRes.ok) {
       const clubRows = await clubRes.json();
       setClubs(clubRows);
-      if (clubRows.length > 0) {
-        setAnnForm((prev) => ({ ...prev, Club_id: prev.Club_id || String(clubRows[0].Club_id) }));
+      const myApprovedClubs = clubRows.filter(
+        (c) => c.Status === 'Approved' && (user?.role === 'Admin' || c.Lead_user_id === user?.id)
+      );
+      if (myApprovedClubs.length > 0) {
+        setAnnForm((prev) => ({ ...prev, Club_id: prev.Club_id || String(myApprovedClubs[0].Club_id) }));
       }
     }
     if (locRes.ok) setLocations(await locRes.json());
@@ -199,6 +202,9 @@ const ManagePortal = () => {
     if (res.ok) fetchData();
   };
 
+  const managedClubs = clubs.filter(
+    (c) => c.Status === 'Approved' && (user?.role === 'Admin' || c.Lead_user_id === user?.id)
+  );
   const pendingProposals = events.filter((e) => e.Approval_status === 'Pending');
   const pendingStudents = students.filter((s) => s.Status === 'Pending');
 
@@ -503,13 +509,19 @@ const ManagePortal = () => {
               ) : (
                 <div>
                   <label className="label-dbtm">Club</label>
-                  <select
-                    value={annForm.Club_id}
-                    onChange={(e) => setAnnForm({ ...annForm, Club_id: e.target.value })}
-                    className="input-dbtm"
-                  >
-                    {clubs.map((c) => <option key={c.Club_id} value={c.Club_id}>{c.Club_name}</option>)}
-                  </select>
+                  {managedClubs.length === 0 ? (
+                    <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
+                      You don&apos;t lead an approved club yet. Submit a club proposal under &ldquo;Register Club&rdquo; first.
+                    </p>
+                  ) : (
+                    <select
+                      value={annForm.Club_id}
+                      onChange={(e) => setAnnForm({ ...annForm, Club_id: e.target.value })}
+                      className="input-dbtm"
+                    >
+                      {managedClubs.map((c) => <option key={c.Club_id} value={c.Club_id}>{c.Club_name}</option>)}
+                    </select>
+                  )}
                 </div>
               )}
               <div>
@@ -622,7 +634,7 @@ const ManagePortal = () => {
                 <div>
                   <label className="label-dbtm">Capacity</label>
                   <input
-                    type="number" min="10" max="1000" value={editingEvent.Max_capacity}
+                    type="number" min={Math.max(1, editingEvent.Current_rsvps || 1)} max="5000" value={editingEvent.Max_capacity}
                     onChange={(e) => setEditingEvent({ ...editingEvent, Max_capacity: e.target.value })}
                     className="input-dbtm"
                   />

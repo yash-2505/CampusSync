@@ -30,6 +30,16 @@ const ALLOWED_CAMPUS_DOMAINS = rawDomains
   .map((d) => d.trim().toLowerCase().replace(/^@/, ''))
   .filter(Boolean);
 
+const COOKIE_SAME_SITE = String(process.env.COOKIE_SAME_SITE || 'lax').trim().toLowerCase();
+const COOKIE_SECURE = process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === 'true' : IS_PROD;
+
+if (!['lax', 'strict', 'none'].includes(COOKIE_SAME_SITE)) {
+  throw new Error('COOKIE_SAME_SITE must be one of: lax, strict, none.');
+}
+if (COOKIE_SAME_SITE === 'none' && !COOKIE_SECURE) {
+  throw new Error('COOKIE_SAME_SITE=none requires COOKIE_SECURE=true for cross-origin cookie delivery.');
+}
+
 const env = {
   NODE_ENV,
   IS_PROD,
@@ -42,8 +52,8 @@ const env = {
     : requireSecret('OTP_HMAC_SECRET', 32),
   ACCESS_TOKEN_TTL: process.env.ACCESS_TOKEN_TTL || '15m',
   REFRESH_TOKEN_TTL_DAYS: Math.max(1, Number(process.env.REFRESH_TOKEN_TTL_DAYS || 7)),
-  COOKIE_SECURE: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === 'true' : IS_PROD,
-  COOKIE_SAME_SITE: process.env.COOKIE_SAME_SITE || 'lax',
+  COOKIE_SECURE,
+  COOKIE_SAME_SITE,
   CORS_ORIGINS,
   FRONTEND_URL: (process.env.FRONTEND_URL || CORS_ORIGINS[0] || 'http://localhost:5173').replace(/\/+$/, ''),
   ALLOWED_CAMPUS_DOMAINS,
