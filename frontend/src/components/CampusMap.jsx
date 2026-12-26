@@ -1,11 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Map as MapLibreMap, NavigationControl, Marker, setWorkerUrl } from 'maplibre-gl';
+import { Map as MapLibreMap, NavigationControl, Marker, LngLatBounds, setWorkerUrl } from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { io } from 'socket.io-client';
-
-setWorkerUrl(maplibreWorkerUrl);
 import {
   Search,
   Navigation,
@@ -20,37 +18,73 @@ import {
   ExternalLink,
   AlertTriangle,
   List,
-  Map as MapIcon
+  Map as MapIcon,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  Play,
+  Square,
+  LocateFixed,
+  ArrowUp,
+  CornerUpRight,
+  Flag
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { API_BASE, apiFetch } from '../lib/api';
 
+setWorkerUrl(maplibreWorkerUrl);
+
 const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
-const STREET_RASTER_STYLE = {
+const OSM_STREET_STYLE = {
   version: 8,
   sources: {
-    'carto-voyager': {
+    'osm-tiles': {
       type: 'raster',
-      tiles: [
-        'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-        'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-        'https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png'
-      ],
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
       tileSize: 256,
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+      maxzoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
     }
   },
   layers: [
     {
-      id: 'carto-voyager-layer',
+      id: 'osm-tiles-layer',
       type: 'raster',
-      source: 'carto-voyager',
+      source: 'osm-tiles',
       minzoom: 0,
       maxzoom: 22
     }
   ]
 };
+
+const ESRI_SATELLITE_STYLE = {
+  version: 8,
+  sources: {
+    'esri-imagery': {
+      type: 'raster',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: 'Tiles &copy; Esri &mdash; Maxar, Earthstar Geographics'
+    }
+  },
+  layers: [
+    {
+      id: 'esri-imagery-layer',
+      type: 'raster',
+      source: 'esri-imagery',
+      minzoom: 0,
+      maxzoom: 22
+    }
+  ]
+};
+
+function getStyleSpec(mode) {
+  if (mode === 'satellite') return ESRI_SATELLITE_STYLE;
+  if (mode === 'vector') return OPENFREEMAP_STYLE;
+  return OSM_STREET_STYLE;
+}
 
 // Exact OpenStreetMap campus perimeter polygon for Ahmedabad University (Navrangpura) [lat, lng]
 const AU_BOUNDARY_LATLNG = [
@@ -107,71 +141,46 @@ function getCategoryVisual(categoryName = '', locName = '') {
   const cat = String(categoryName).toLowerCase();
   const name = String(locName).toLowerCase();
   if (name.includes('gate') || name.includes('reception')) {
-    return {
-      color: '#0f766e',
-      tag: 'GATE',
-      svgPath: 'M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6'
-    };
+    return { color: '#0f766e', svgPath: 'M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6' };
   }
   if (cat.includes('tech') || cat.includes('lab') || name.includes('prayas')) {
-    return {
-      color: '#0284c7',
-      tag: 'LAB',
-      svgPath: 'M9 3v2m6-2v2M9 19v2m6-2v2M3 9h2m-2 6h2m14-6h2m-2 6h2M7 7h10v10H7z'
-    };
+    return { color: '#0284c7', svgPath: 'M9 3v2m6-2v2M9 19v2m6-2v2M3 9h2m-2 6h2m14-6h2m-2 6h2M7 7h10v10H7z' };
   }
   if (cat.includes('food') || cat.includes('cafe') || name.includes('cafeteria')) {
-    return {
-      color: '#ea580c',
-      tag: 'CAFE',
-      svgPath: 'M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z'
-    };
+    return { color: '#ea580c', svgPath: 'M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z' };
   }
   if (cat.includes('librar') || cat.includes('study')) {
-    return {
-      color: '#059669',
-      tag: 'LIB',
-      svgPath: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z'
-    };
+    return { color: '#059669', svgPath: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z' };
   }
   if (cat.includes('sport') || cat.includes('recreation')) {
-    return {
-      color: '#db2777',
-      tag: 'ATH',
-      svgPath: 'M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M6 4h12v5a6 6 0 0 1-12 0V4zM12 15v5M8 20h8'
-    };
+    return { color: '#db2777', svgPath: 'M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M6 4h12v5a6 6 0 0 1-12 0V4zM12 15v5M8 20h8' };
   }
   if (cat.includes('health') || cat.includes('support')) {
-    return {
-      color: '#7c3aed',
-      tag: 'CARE',
-      svgPath: 'M12 5v14M5 12h14'
-    };
+    return { color: '#7c3aed', svgPath: 'M12 5v14M5 12h14' };
   }
-  return {
-    color: '#2563eb',
-    tag: 'HALL',
-    svgPath: 'M22 10v6M2 10l10-5 10 5-10 5zM6 12v5c3 3 9 3 12 0v-5'
-  };
+  return { color: '#2563eb', svgPath: 'M22 10v6M2 10l10-5 10 5-10 5zM6 12v5c3 3 9 3 12 0v-5' };
 }
 
-function buildSvgTeardropMarker(visual, title, isSelected) {
+function buildSvgTeardropMarker(visual, title, isSelected, isRouteDest = false) {
   const root = document.createElement('button');
   root.type = 'button';
   root.title = title;
   root.style.cssText =
     'background:transparent;border:0;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;transform-origin:bottom center;';
 
-  const size = isSelected ? 40 : 32;
-  const ring = isSelected ? '0 0 0 4px rgba(244, 208, 0, 0.85), 0 8px 18px rgba(0,0,0,0.35)' : '0 4px 12px rgba(0,0,0,0.28)';
+  const size = isSelected || isRouteDest ? 36 : 28;
+  const fill = isRouteDest ? '#dc2626' : visual.color;
+  const ring = isSelected
+    ? '0 0 0 4px rgba(244, 208, 0, 0.9), 0 8px 18px rgba(0,0,0,0.35)'
+    : '0 3px 10px rgba(0,0,0,0.28)';
 
   const badge = document.createElement('div');
-  badge.style.cssText = `width:${size}px;height:${size}px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${visual.color};border:2.5px solid #ffffff;box-shadow:${ring};display:flex;align-items:center;justify-content:center;transition:all 0.2s ease;`;
+  badge.style.cssText = `width:${size}px;height:${size}px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${fill};border:2px solid #ffffff;box-shadow:${ring};display:flex;align-items:center;justify-content:center;transition:all 0.18s ease;`;
 
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('width', isSelected ? '17' : '14');
-  svg.setAttribute('height', isSelected ? '17' : '14');
+  svg.setAttribute('width', isSelected || isRouteDest ? '15' : '12');
+  svg.setAttribute('height', isSelected || isRouteDest ? '15' : '12');
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', '#ffffff');
   svg.setAttribute('stroke-width', '2.2');
@@ -183,39 +192,42 @@ function buildSvgTeardropMarker(visual, title, isSelected) {
   path.setAttribute('d', visual.svgPath);
   svg.appendChild(path);
   badge.appendChild(svg);
-
-  const label = document.createElement('span');
-  label.textContent = title.length > 20 ? `${title.slice(0, 18)}…` : title;
-  label.style.cssText = isSelected
-    ? 'margin-top:6px;background:#0A0A0A;color:#F4D000;font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.25);'
-    : 'margin-top:5px;background:rgba(255,255,255,0.92);color:#0A0A0A;font-size:9px;font-weight:700;padding:1px 6px;border-radius:999px;border:1px solid rgba(15,23,42,0.12);white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.12);';
-
   root.appendChild(badge);
-  root.appendChild(label);
+
+  // Google-Maps style: show label pill cleanly only for selected / destination POI so pins never pile up
+  if (isSelected || isRouteDest) {
+    const label = document.createElement('span');
+    label.textContent = title.length > 26 ? `${title.slice(0, 24)}…` : title;
+    label.style.cssText =
+      'margin-top:6px;background:#0A0A0A;color:#F4D000;font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.3);';
+    root.appendChild(label);
+  }
+
   return root;
 }
 
-function buildPeerMarkerElement(peer) {
+function buildPeerMarkerElement(peer, isSelected = false) {
   const root = document.createElement('div');
+  root.title = `${peer.User?.Name || 'Peer'} (${peer.floor_level})`;
   root.style.cssText = 'display:flex;flex-direction:column;align-items:center;cursor:pointer;';
 
   const avatar = document.createElement('div');
-  avatar.style.cssText =
-    'width:32px;height:32px;border-radius:9999px;background:#0A0A0A;border:2.5px solid #F4D000;box-shadow:0 4px 12px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;color:#F4D000;font-weight:800;font-size:10px;position:relative;';
+  avatar.style.cssText = `width:28px;height:28px;border-radius:9999px;background:#0A0A0A;border:2px solid #F4D000;box-shadow:${isSelected ? '0 0 0 4px rgba(16,185,129,0.45),' : ''}0 3px 10px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;color:#F4D000;font-weight:800;font-size:10px;position:relative;`;
   avatar.textContent = (peer.User?.Name || 'U').slice(0, 2).toUpperCase();
 
   const pulse = document.createElement('span');
   pulse.style.cssText =
-    'position:absolute;top:-2px;right:-2px;width:9px;height:9px;border-radius:9999px;background:#10b981;border:1.5px solid #ffffff;';
+    'position:absolute;top:-2px;right:-2px;width:8px;height:8px;border-radius:9999px;background:#10b981;border:1.5px solid #ffffff;';
   avatar.appendChild(pulse);
-
-  const tag = document.createElement('div');
-  tag.style.cssText =
-    'margin-top:3px;background:rgba(15,23,42,0.92);border:1px solid rgba(255,255,255,0.2);padding:2px 7px;border-radius:6px;color:#ffffff;font-size:10px;font-weight:700;white-space:nowrap;';
-  tag.textContent = peer.User?.Name || 'Campus Peer';
-
   root.appendChild(avatar);
-  root.appendChild(tag);
+
+  if (isSelected) {
+    const tag = document.createElement('div');
+    tag.style.cssText =
+      'margin-top:3px;background:rgba(15,23,42,0.94);border:1px solid rgba(255,255,255,0.2);padding:2px 7px;border-radius:6px;color:#ffffff;font-size:10px;font-weight:700;white-space:nowrap;';
+    tag.textContent = peer.User?.Name || 'Campus Peer';
+    root.appendChild(tag);
+  }
   return root;
 }
 
@@ -223,9 +235,9 @@ function buildUserGpsMarkerElement(mode) {
   const root = document.createElement('div');
   root.style.cssText = 'position:relative;width:22px;height:22px;display:flex;align-items:center;justify-content:center;';
   const ring = document.createElement('span');
-  ring.style.cssText = `position:absolute;inset:-6px;border-radius:9999px;background:${mode === 'simulated' ? 'rgba(245, 158, 11, 0.28)' : 'rgba(37, 99, 235, 0.28)'};animation:ping 1.8s cubic-bezier(0,0,0.2,1) infinite;`;
+  ring.style.cssText = `position:absolute;inset:-7px;border-radius:9999px;background:${mode === 'simulated' ? 'rgba(245, 158, 11, 0.32)' : 'rgba(26, 115, 232, 0.32)'};animation:ping 1.8s cubic-bezier(0,0,0.2,1) infinite;`;
   const dot = document.createElement('span');
-  dot.style.cssText = `width:14px;height:14px;border-radius:9999px;background:${mode === 'simulated' ? '#f59e0b' : '#2563eb'};border:3px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.35);`;
+  dot.style.cssText = `width:15px;height:15px;border-radius:9999px;background:${mode === 'simulated' ? '#f59e0b' : '#1a73e8'};border:3px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.4);`;
   root.appendChild(ring);
   root.appendChild(dot);
   return root;
@@ -254,13 +266,20 @@ function buildCircleGeoJson(lat, lng, radiusMeters, steps = 40) {
   };
 }
 
+function StepIcon({ step = '' }) {
+  const s = step.toLowerCase();
+  if (s.includes('arrive')) return <Flag size={18} className="text-emerald-400 shrink-0" />;
+  if (s.includes('elevator') || s.includes('stairs') || s.includes('ramp')) return <CornerUpRight size={18} className="text-brand-yellow shrink-0" />;
+  return <ArrowUp size={18} className="text-brand-yellow shrink-0" />;
+}
+
 export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
   const { user, ensureFreshToken } = useAuth();
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const [mapReady, setMapReady] = useState(false);
   const [styleRevision, setStyleRevision] = useState(0);
-  const [mapStyleMode, setMapStyleMode] = useState('vector'); // 'vector' | 'street'
+  const [mapStyleMode, setMapStyleMode] = useState('street'); // 'street' (OSM) | 'satellite' (Esri) | 'vector' (OpenFreeMap)
 
   const poiMarkersRef = useRef([]);
   const nodeMarkersRef = useRef([]);
@@ -285,7 +304,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
   const lastLiveEmitRef = useRef(0);
   const lastRouteRecalcRef = useRef({ ts: 0, lat: null, lng: null });
 
-  // Dijkstra Corridor Routing State
+  // Google-Maps-style Live Navigation State
   const [routingMode, setRoutingMode] = useState(false);
   const [routeStartMode, setRouteStartMode] = useState('venue'); // 'venue' | 'live'
   const [routeStartId, setRouteStartId] = useState('');
@@ -295,6 +314,8 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
   const [routeNodes, setRouteNodes] = useState([]);
   const [routeDetails, setRouteDetails] = useState(null);
   const [routeError, setRouteError] = useState('');
+  const [activeStepIdx, setActiveStepIdx] = useState(0);
+  const [isSimulatingWalk, setIsSimulatingWalk] = useState(false);
 
   // Real-time P2P Peer Radar State
   const canUsePeerRadar = Boolean(user && user.role !== 'Visitor');
@@ -315,9 +336,10 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
   );
 
   // Calculate route using either live coords or selected origin venue
-  const calculateRoute = useCallback(async ({ startMode, startId, livePos, endId, stairFree }) => {
+  const calculateRoute = useCallback(async ({ startMode, startId, livePos, endId, stairFree, fitMap = true }) => {
     if (!endId) return;
     setRouteError('');
+    setIsSimulatingWalk(false);
     try {
       const params = new URLSearchParams({
         toLocationId: String(endId),
@@ -342,8 +364,10 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
         setRouteDetails(null);
         return;
       }
-      setActiveRoutePath(data.coordinates || null);
+      const coords = data.coordinates || null;
+      setActiveRoutePath(coords);
       setRouteNodes(data.nodes || []);
+      setActiveStepIdx(0);
       setRouteDetails({
         from: data.from,
         to: data.to,
@@ -352,6 +376,12 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
         hasStairs: data.hasStairs,
         steps: data.steps || []
       });
+
+      if (fitMap && mapRef.current && coords && coords.length >= 2) {
+        const bounds = new LngLatBounds();
+        for (const [lat, lng] of coords) bounds.extend([lng, lat]);
+        mapRef.current.fitBounds(bounds, { padding: 80, maxZoom: 18.5, duration: 750 });
+      }
     } catch {
       setRouteError('Network error calculating campus route.');
     }
@@ -412,15 +442,12 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
 
-    let fellBackToStreet = false;
-    let vectorLoaded = false;
-
     const map = new MapLibreMap({
       container: mapContainerRef.current,
-      style: OPENFREEMAP_STYLE,
+      style: OSM_STREET_STYLE,
       center: [AU_CENTER.lng, AU_CENTER.lat],
-      zoom: 17.2,
-      pitch: 24,
+      zoom: 17.5,
+      pitch: 0,
       bearing: 0,
       minZoom: 14,
       maxZoom: 20,
@@ -462,13 +489,13 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
           id: 'user-accuracy-fill',
           type: 'fill',
           source: 'user-accuracy',
-          paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.14 }
+          paint: { 'fill-color': '#1a73e8', 'fill-opacity': 0.14 }
         });
         map.addLayer({
           id: 'user-accuracy-line',
           type: 'line',
           source: 'user-accuracy',
-          paint: { 'line-color': '#2563eb', 'line-width': 1.2, 'line-opacity': 0.45 }
+          paint: { 'line-color': '#1a73e8', 'line-width': 1.2, 'line-opacity': 0.5 }
         });
       }
 
@@ -482,23 +509,16 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
           type: 'line',
           source: 'route-path',
           layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': '#0A0A0A', 'line-width': 8, 'line-opacity': 0.25 }
+          paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': 0.92 }
         });
         map.addLayer({
           id: 'route-path-line',
           type: 'line',
           source: 'route-path',
           layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': '#2563eb', 'line-width': 5, 'line-dasharray': [2, 1.5] }
+          paint: { 'line-color': '#1a73e8', 'line-width': 5.5 }
         });
       }
-    };
-
-    const switchToStreetFallback = () => {
-      if (fellBackToStreet) return;
-      fellBackToStreet = true;
-      setMapStyleMode('street');
-      map.setStyle(STREET_RASTER_STYLE);
     };
 
     map.on('style.load', () => {
@@ -507,44 +527,51 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
       setMapReady(true);
     });
 
-    map.on('load', () => {
-      vectorLoaded = true;
-      ensureCustomLayers();
-      setStyleRevision((r) => r + 1);
-      setMapReady(true);
-    });
-
-    map.on('error', (e) => {
-      const msg = String(e?.error?.message || '');
-      if (!vectorLoaded && (msg.includes('Worker') || msg.includes('Failed to fetch') || msg.includes('AJAXError') || !map.isStyleLoaded())) {
-        switchToStreetFallback();
-      }
-    });
-
-    const fallbackTimer = setTimeout(() => {
-      if (!vectorLoaded) {
-        switchToStreetFallback();
-      }
-    }, 5500);
-
     mapRef.current = map;
     setMapReady(true);
 
     return () => {
-      clearTimeout(fallbackTimer);
       map.remove();
       mapRef.current = null;
       setMapReady(false);
     };
   }, []);
 
-  const handleToggleMapStyle = () => {
+  const handleSelectMapStyle = (mode) => {
     const map = mapRef.current;
-    if (!map) return;
-    const next = mapStyleMode === 'vector' ? 'street' : 'vector';
-    setMapStyleMode(next);
-    map.setStyle(next === 'vector' ? OPENFREEMAP_STYLE : STREET_RASTER_STYLE);
+    if (!map || mode === mapStyleMode) return;
+    setMapStyleMode(mode);
+    map.setStyle(getStyleSpec(mode));
+    map.easeTo({ pitch: mode === 'vector' ? 35 : 0, duration: 500 });
   };
+
+  // Google-Maps-style "Simulate Walk" preview along route waypoints
+  useEffect(() => {
+    if (!isSimulatingWalk || !activeRoutePath || activeRoutePath.length < 2) return;
+
+    let pointIdx = 0;
+    const stepCount = routeDetails?.steps?.length || 1;
+    const timer = setInterval(() => {
+      if (pointIdx >= activeRoutePath.length) {
+        setIsSimulatingWalk(false);
+        setActiveStepIdx(Math.max(0, stepCount - 1));
+        setGpsStatusText('Arrived at destination!');
+        clearInterval(timer);
+        return;
+      }
+      const [lat, lng] = activeRoutePath[pointIdx];
+      setUserPosition({ lat, lng, accuracy: 5, mode: 'simulated' });
+      const mappedStep = Math.min(
+        stepCount - 1,
+        Math.floor((pointIdx / Math.max(1, activeRoutePath.length - 1)) * (stepCount - 1))
+      );
+      setActiveStepIdx(mappedStep);
+      mapRef.current?.easeTo({ center: [lng, lat], zoom: 18.4, duration: 750 });
+      pointIdx += 1;
+    }, 1100);
+
+    return () => clearInterval(timer);
+  }, [isSimulatingWalk, activeRoutePath, routeDetails?.steps?.length]);
 
   // Fly to activeLocation when selected
   useEffect(() => {
@@ -553,7 +580,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
     map.flyTo({
       center: [Number(activeLocation.Longitude), Number(activeLocation.Latitude)],
       zoom: 18,
-      duration: 900
+      duration: 800
     });
   }, [activeLocation]);
 
@@ -602,11 +629,11 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
           setGpsStatusText(`Live GPS active (±${acc}m)`);
         } else {
           setUserPosition({ ...AU_MAIN_GATE_FALLBACK, accuracy: 20, mode: 'simulated' });
-          setGpsStatusText('You are outside AU campus — anchored to Main Gate (enable Simulate Pin to test movement).');
+          setGpsStatusText('Outside AU campus — anchored to Main Gate (use Simulate Pin or Simulate Walk to test).');
         }
       },
       () => {
-        setGpsStatusText('Location permission denied — use Simulate Pin or select a starting venue.');
+        setGpsStatusText('Location permission denied — use Simulate Pin or select an origin venue.');
         setLiveGpsEnabled(false);
       },
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
@@ -637,17 +664,18 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
       }
     }
 
-    if (routingMode && routeStartMode === 'live' && routeEndId) {
+    if (routingMode && routeStartMode === 'live' && routeEndId && !isSimulatingWalk) {
       const prev = lastRouteRecalcRef.current;
       const movedMeters =
         prev.lat !== null ? haversineMeters(prev.lat, prev.lng, userPosition.lat, userPosition.lng) : Infinity;
-      if (Date.now() - prev.ts >= 4000 && movedMeters >= 6) {
+      if (Date.now() - prev.ts >= 4000 && movedMeters >= 8) {
         lastRouteRecalcRef.current = { ts: Date.now(), lat: userPosition.lat, lng: userPosition.lng };
         calculateRoute({
           startMode: 'live',
           livePos: userPosition,
           endId: routeEndId,
-          stairFree: avoidStairs
+          stairFree: avoidStairs,
+          fitMap: false
         });
       }
     }
@@ -661,6 +689,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
     routeStartMode,
     routeEndId,
     avoidStairs,
+    isSimulatingWalk,
     calculateRoute
   ]);
 
@@ -731,8 +760,9 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
 
     for (const loc of filteredLocations) {
       const isSelected = activeLocation?.Location_id === loc.Location_id;
+      const isRouteDest = routingMode && String(loc.Location_id) === String(routeEndId);
       const visual = getCategoryVisual(loc.LocationCategory?.Category_name, loc.Name);
-      const el = buildSvgTeardropMarker(visual, loc.Name, isSelected);
+      const el = buildSvgTeardropMarker(visual, loc.Name, isSelected, isRouteDest);
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
         setSelectedPeer(null);
@@ -744,7 +774,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
         .addTo(map);
       poiMarkersRef.current.push(marker);
     }
-  }, [filteredLocations, activeLocation, mapReady]);
+  }, [filteredLocations, activeLocation, routingMode, routeEndId, mapReady]);
 
   // Sync route polyline & node waypoints onto MapLibre
   useEffect(() => {
@@ -769,17 +799,22 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
     for (const m of nodeMarkersRef.current) m.remove();
     nodeMarkersRef.current = [];
 
-    for (const n of routeNodes) {
+    for (let i = 0; i < routeNodes.length; i += 1) {
+      const n = routeNodes[i];
       const el = document.createElement('div');
       el.title = `${n.Node_name} (${n.Floor_level})`;
       el.style.cssText =
-        'width:10px;height:10px;border-radius:9999px;background:#F4D000;border:2px solid #0A0A0A;box-shadow:0 1px 4px rgba(0,0,0,0.3);';
+        'width:10px;height:10px;border-radius:9999px;background:#ffffff;border:2.5px solid #1a73e8;box-shadow:0 1px 4px rgba(0,0,0,0.3);cursor:pointer;';
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        setActiveStepIdx(Math.min(i + 1, Math.max(0, (routeDetails?.steps?.length || 1) - 1)));
+      });
       const m = new Marker({ element: el })
         .setLngLat([Number(n.Longitude), Number(n.Latitude)])
         .addTo(map);
       nodeMarkersRef.current.push(m);
     }
-  }, [activeRoutePath, routeNodes, mapReady, styleRevision]);
+  }, [activeRoutePath, routeNodes, routeDetails?.steps?.length, mapReady, styleRevision]);
 
   // Sync User Live GPS / Simulated Pin marker + accuracy ring
   useEffect(() => {
@@ -817,7 +852,8 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
     if (!canUsePeerRadar || !showPeerRadar) return;
 
     for (const peer of visiblePeers) {
-      const el = buildPeerMarkerElement(peer);
+      const isSel = selectedPeer?.User_id === peer.User_id;
+      const el = buildPeerMarkerElement(peer, isSel);
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
         setActiveLocation(null);
@@ -829,7 +865,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
         .addTo(map);
       peerMarkersRef.current.push(marker);
     }
-  }, [canUsePeerRadar, showPeerRadar, visiblePeers, mapReady]);
+  }, [canUsePeerRadar, showPeerRadar, visiblePeers, selectedPeer, mapReady]);
 
   const handleNavigateToLocation = (loc) => {
     setRoutingMode(true);
@@ -860,9 +896,34 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
     }
   };
 
+  const handleSwapRoute = () => {
+    if (routeStartMode === 'live' || !routeStartId || !routeEndId) return;
+    const prevStart = routeStartId;
+    const prevEnd = routeEndId;
+    setRouteStartId(prevEnd);
+    setRouteEndId(prevStart);
+    calculateRoute({
+      startMode: 'venue',
+      startId: prevEnd,
+      endId: prevStart,
+      stairFree: avoidStairs
+    });
+  };
+
+  const handleFocusStep = (idx) => {
+    setActiveStepIdx(idx);
+    if (!mapRef.current || !activeRoutePath || activeRoutePath.length === 0) return;
+    const stepTotal = Math.max(1, (routeDetails?.steps?.length || 1) - 1);
+    const coordIdx = Math.min(
+      activeRoutePath.length - 1,
+      Math.round((idx / stepTotal) * (activeRoutePath.length - 1))
+    );
+    const [lat, lng] = activeRoutePath[coordIdx];
+    mapRef.current.flyTo({ center: [lng, lat], zoom: 18.4, duration: 600 });
+  };
+
   const handleNavigateToPeer = (peer) => {
     if (locations.length === 0) return;
-    // Find nearest campus POI to the peer and route user there
     let nearest = locations[0];
     let bestDist = Infinity;
     for (const loc of locations) {
@@ -947,9 +1008,11 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
     );
   }, [activeLocation, upcomingEvents]);
 
+  const currentStepText = routeDetails?.steps?.[activeStepIdx] || '';
+
   return (
     <div className="relative w-full h-full flex flex-col md:flex-row overflow-hidden bg-slate-50">
-      {/* Sidebar Drawer (full height on desktop, toggled view on mobile) */}
+      {/* Sidebar Drawer */}
       <div className={`${mobilePanel === 'panel' ? 'flex h-full' : 'hidden md:flex md:h-full'} relative w-full md:w-96 lg:w-[420px] bg-white/95 backdrop-blur-xl border-r border-brand-gray-light flex-col z-20 shadow-xl shrink-0 overflow-hidden`}>
         <div
           className="absolute inset-0 pointer-events-none z-0"
@@ -1029,32 +1092,45 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
           </div>
 
           {routingMode ? (
-            <div className="p-4 sm:p-5 bg-white/95 border-b border-brand-gray-light space-y-3 shadow-xs overflow-y-auto max-h-[56%]">
+            <div className="p-4 sm:p-5 bg-white/95 border-b border-brand-gray-light space-y-3 shadow-xs overflow-y-auto max-h-[60%]">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Navigation size={14} className="text-brand-yellow" />
+                  <Navigation size={14} className="text-blue-600" />
                   <span className="font-bold text-sm text-brand-black tracking-tight">
-                    Live Directions (Dijkstra)
+                    Walking Directions
                   </span>
                 </div>
-                <button
-                  onClick={() => {
-                    setRoutingMode(false);
-                    setActiveRoutePath(null);
-                    setRouteNodes([]);
-                    setRouteDetails(null);
-                    setRouteError('');
-                  }}
-                  className="text-brand-gray hover:text-brand-black cursor-pointer"
-                >
-                  <X size={14} />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {routeStartMode === 'venue' && routeStartId && routeEndId && (
+                    <button
+                      type="button"
+                      onClick={handleSwapRoute}
+                      title="Swap origin and destination"
+                      className="p-1.5 rounded-lg bg-brand-off-white hover:bg-slate-200 text-brand-black cursor-pointer"
+                    >
+                      <ArrowUpDown size={13} />
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      setIsSimulatingWalk(false);
+                      setRoutingMode(false);
+                      setActiveRoutePath(null);
+                      setRouteNodes([]);
+                      setRouteDetails(null);
+                      setRouteError('');
+                    }}
+                    className="text-brand-gray hover:text-brand-black cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-2">
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-brand-gray-dark">Origin</label>
+                    <label className="text-xs font-semibold text-brand-gray-dark">Starting Point</label>
                     {userPosition && (
                       <button
                         type="button"
@@ -1073,7 +1149,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
                         }}
                         className="text-[10px] font-bold text-blue-600 hover:underline cursor-pointer"
                       >
-                        {routeStartMode === 'live' ? 'Switch to Venue Origin' : 'Use My Live Position'}
+                        {routeStartMode === 'live' ? 'Use Venue Instead' : 'Use My Live Pin'}
                       </button>
                     )}
                   </div>
@@ -1114,7 +1190,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-brand-gray-dark block mb-1">Destination Venue</label>
+                  <label className="text-xs font-semibold text-brand-gray-dark block mb-1">Destination</label>
                   <select
                     value={routeEndId}
                     onChange={(e) => {
@@ -1168,24 +1244,49 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
               )}
 
               {routeDetails && (
-                <div className="p-3 rounded-xl bg-brand-off-white border border-brand-gray-light space-y-2 text-xs shadow-xs">
-                  <div className="flex items-center justify-between font-bold">
-                    <span className="text-brand-black font-semibold text-xs">Walking Estimate</span>
+                <div className="p-3 rounded-xl bg-brand-off-white border border-brand-gray-light space-y-2.5 text-xs shadow-xs">
+                  <div className="flex items-center justify-between gap-2 font-bold">
+                    <div>
+                      <span className="text-brand-black font-bold text-sm">{routeDetails.duration} min</span>
+                      <span className="text-brand-gray font-semibold text-xs ml-1.5">({routeDetails.distance} m)</span>
+                    </div>
                     <div className="flex items-center gap-1.5">
                       {routeDetails.hasStairs && (
                         <span className="pill-badge bg-amber-100 text-amber-800 text-[10px]">STAIRS</span>
                       )}
-                      <span className="pill-badge bg-brand-yellow text-brand-black text-[10px] font-bold">
-                        {routeDetails.distance}m • ~{routeDetails.duration} min
-                      </span>
+                      {activeRoutePath && activeRoutePath.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobilePanel('map');
+                            setIsSimulatingWalk((prev) => !prev);
+                          }}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer ${
+                            isSimulatingWalk ? 'bg-red-600 text-white' : 'bg-blue-600 text-white hover:bg-blue-700'
+                          }`}
+                        >
+                          {isSimulatingWalk ? <Square size={10} /> : <Play size={10} />}
+                          {isSimulatingWalk ? 'STOP WALK' : 'SIMULATE WALK'}
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <div className="space-y-1.5 pt-1.5 border-t border-brand-gray-light">
+
+                  <div className="space-y-1 pt-1.5 border-t border-brand-gray-light">
                     {routeDetails.steps.map((step, idx) => (
-                      <div key={idx} className="flex items-start gap-2 text-[11px] text-brand-gray">
-                        <span className="font-bold text-brand-black">{idx + 1}.</span>
-                        <span className="font-medium">{step}</span>
-                      </div>
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => handleFocusStep(idx)}
+                        className={`w-full text-left flex items-start gap-2 text-[11px] p-1.5 rounded-lg transition-colors cursor-pointer ${
+                          activeStepIdx === idx
+                            ? 'bg-blue-600 text-white font-semibold'
+                            : 'text-brand-gray hover:bg-white hover:text-brand-black font-medium'
+                        }`}
+                      >
+                        <span className="font-bold shrink-0">{idx + 1}.</span>
+                        <span>{step}</span>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -1214,7 +1315,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
                 }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer bg-white hover:bg-brand-black hover:text-white border border-brand-gray-light text-brand-black shadow-xs"
               >
-                <Navigation size={12} className="text-brand-yellow" />
+                <Navigation size={12} className="text-blue-600" />
                 <span>Directions</span>
               </button>
 
@@ -1241,7 +1342,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
             </div>
           )}
 
-          {/* Active Peers Quick Strip for Campus Members */}
+          {/* Active Peers Quick Strip */}
           {canUsePeerRadar && showPeerRadar && visiblePeers.length > 0 && (
             <div className="px-3 pt-2.5 pb-1 border-b border-brand-gray-light/50 bg-emerald-50/40">
               <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 mb-1.5 px-1">
@@ -1374,7 +1475,7 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
       <div className={`${mobilePanel === 'map' ? 'flex' : 'hidden md:flex'} flex-1 h-full relative z-0`}>
         <div ref={mapContainerRef} className="w-full h-full" />
 
-        {/* Floating Live GPS & Simulate Pin Controls */}
+        {/* Top-Left Live GPS, Simulate Pin & Google-Maps-Style Layers Switcher */}
         <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2 max-w-[calc(100%-64px)]">
           <button
             type="button"
@@ -1418,12 +1519,31 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
 
           <button
             type="button"
-            onClick={handleToggleMapStyle}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold shadow-lg border transition-all cursor-pointer bg-white/95 text-brand-black border-brand-gray-light hover:border-brand-black"
+            title="Recenter map on Ahmedabad University"
+            onClick={() => mapRef.current?.flyTo({ center: [AU_CENTER.lng, AU_CENTER.lat], zoom: 17.5, pitch: 0, duration: 600 })}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold shadow-lg border bg-white/95 text-brand-black border-brand-gray-light hover:border-brand-black cursor-pointer"
           >
-            <Layers size={13} />
-            <span>{mapStyleMode === 'vector' ? '3D Vector' : 'Street Map'}</span>
+            <LocateFixed size={13} />
           </button>
+
+          <div className="p-0.5 rounded-full bg-white/95 border border-brand-gray-light shadow-lg flex items-center gap-0.5 text-[11px] font-bold">
+            {[
+              { id: 'street', label: 'Map' },
+              { id: 'satellite', label: 'Satellite' },
+              { id: 'vector', label: '3D' }
+            ].map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => handleSelectMapStyle(m.id)}
+                className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer ${
+                  mapStyleMode === m.id ? 'bg-brand-black text-white' : 'text-brand-gray hover:text-brand-black'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
 
           {gpsStatusText && (
             <div className="px-3 py-1.5 rounded-full bg-brand-black/90 text-white text-[11px] font-medium shadow-lg">
@@ -1431,6 +1551,72 @@ export const CampusMap = ({ initialQuery = '', targetLocationId = null }) => {
             </div>
           )}
         </div>
+
+        {/* Google Maps-Style Live Turn-by-Turn Navigation Banner */}
+        {routingMode && routeDetails && (
+          <div className="absolute top-16 left-3 right-3 md:right-14 md:max-w-md z-10 rounded-2xl bg-[#0f5338] text-white shadow-2xl border border-emerald-400/30 p-3.5 space-y-2">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0 mt-0.5">
+                  <StepIcon step={currentStepText} />
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-200">
+                    Step {activeStepIdx + 1} of {routeDetails.steps.length} • {routeDetails.duration} min ({routeDetails.distance}m)
+                  </div>
+                  <div className="text-xs sm:text-sm font-bold leading-snug">{currentStepText}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSimulatingWalk(false);
+                  setRoutingMode(false);
+                  setActiveRoutePath(null);
+                  setRouteNodes([]);
+                  setRouteDetails(null);
+                }}
+                aria-label="Exit navigation"
+                className="text-white/70 hover:text-white cursor-pointer shrink-0"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/15 text-[11px] font-bold">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={activeStepIdx <= 0}
+                  onClick={() => handleFocusStep(Math.max(0, activeStepIdx - 1))}
+                  className="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 disabled:opacity-40 cursor-pointer inline-flex items-center gap-0.5"
+                >
+                  <ChevronLeft size={13} /> Prev
+                </button>
+                <button
+                  type="button"
+                  disabled={activeStepIdx >= routeDetails.steps.length - 1}
+                  onClick={() => handleFocusStep(Math.min(routeDetails.steps.length - 1, activeStepIdx + 1))}
+                  className="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 disabled:opacity-40 cursor-pointer inline-flex items-center gap-0.5"
+                >
+                  Next <ChevronRight size={13} />
+                </button>
+              </div>
+              {activeRoutePath && activeRoutePath.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => setIsSimulatingWalk((prev) => !prev)}
+                  className={`px-3 py-1 rounded-full inline-flex items-center gap-1 cursor-pointer ${
+                    isSimulatingWalk ? 'bg-red-500 text-white' : 'bg-brand-yellow text-brand-black'
+                  }`}
+                >
+                  {isSimulatingWalk ? <Square size={10} /> : <Play size={10} />}
+                  {isSimulatingWalk ? 'Stop Walk' : 'Simulate Walk'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Selected Venue Detail & Events Card */}
         {activeLocation && (

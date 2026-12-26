@@ -178,6 +178,11 @@ cd frontend && npm run build
 
 ## 9. Change Log
 
+### 2026-12-26 — OSM/Esri Satellite Styles, Clean Pin Labels & Google-Maps-Style Turn-by-Turn Navigation
+- Replaced the Carto fallback (which showed `API KEY REQUIRED` tiles) with keyless zero-cost **OpenStreetMap** (`street` default) + **Esri World Imagery** (`satellite`) + **OpenFreeMap** (`3D` vector) in `frontend/src/components/CampusMap.jsx` via a `Map | Satellite | 3D` switcher and recenter button.
+- Upgraded navigation to a Google Maps-style experience: solid `#1a73e8` route polyline with white casing, automatic `fitBounds`, origin/destination swap (`ArrowUpDown`), clickable turn-by-turn steps, floating green top turn-by-turn banner (`Prev`/`Next` step + `Simulate Walk` live preview along route waypoints), and decluttered POI/Peer pins (floating name pills shown only on selected/destination markers).
+- Verified: `npm --prefix frontend run lint` (`0` errors, `7` warnings) and `npm --prefix frontend run build` (`1.02s`) passed.
+
 ### 2026-12-26 — MapLibre Worker URL Fix & Carto Voyager Raster Fallback
 - Configured `setWorkerUrl(maplibreWorkerUrl)` (`maplibre-gl/dist/maplibre-gl-worker.mjs?url`) in `frontend/src/components/CampusMap.jsx` so Vite dev pre-bundling and production builds serve MapLibre's ES module worker cleanly without 404s.
 - Switched custom polygon/route/accuracy layers to initialize on `style.load` (and re-sync across style switches), unblocked DOM markers from waiting on remote tiles, and added a zero-cost Carto Voyager raster fallback + `3D Vector` / `Street Map` toggle pill.
