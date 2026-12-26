@@ -11,6 +11,8 @@ const env = require('./config/env');
 const sequelize = require('./config/database');
 const { runMigrations } = require('./config/migrations');
 const { resolveUserFromToken } = require('./middleware/auth');
+const { isWithinAuCampus } = require('./utils/campusBounds');
+const { expireStaleP2pSessions } = require('./controllers/p2pController');
 
 // Register all Sequelize models before running migrations
 require('./models/Role');
@@ -35,15 +37,18 @@ require('./models/P2PLocation');
 require('./models/Announcement');
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', env.IS_PROD ? 1 : 0);
 
+const isOriginAllowed = (origin, callback) => {
+  if (!origin) return callback(null, true);
+  const normalized = origin.replace(/\/+$/, '');
+  if (env.CORS_ORIGINS.includes(normalized)) return callback(null, true);
+  return callback(new Error(`CORS blocked origin: ${origin}`));
+};
+
 const corsOptions = {
-  origin: (origin, callback) => {
-    if (!origin) return callback(null, true);
-    const normalized = origin.replace(/\/+$/, '');
-    if (env.CORS_ORIGINS.includes(normalized)) return callback(null, true);
-    return callback(new Error(`CORS blocked origin: ${origin}`));
-  },
+  origin: isOriginAllowed,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-Requested-With']
@@ -52,7 +57,7 @@ const corsOptions = {
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: env.CORS_ORIGINS,
+    origin: isOriginAllowed,
     credentials: true,
     methods: ['GET', 'POST']
   }
@@ -115,7 +120,7 @@ io.on('connection', (socket) => {
     if (!data || data.Latitude === undefined || data.Longitude === undefined) return;
     const lat = Number(data.Latitude);
     const lng = Number(data.Longitude);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
+    if (!isWithinAuCampus(lat, lng)) return;
 
     try {
       const existing = await UserLiveLocation.findOne({ where: { User_id: authedUser.id } });
@@ -206,13 +211,22 @@ app.use((err, _req, res, _next) => {
 
 const { purgeExpiredPendingRegistrations } = require('./controllers/authController');
 
+let pendingTimer = null;
+let holdTimer = null;
+let p2pTimer = null;
+
 async function start() {
   try {
     await runMigrations();
     await purgeExpiredPendingRegistrations();
     await expireStaleSeatHolds();
-    setInterval(purgeExpiredPendingRegistrations, 5 * 60 * 1000).unref();
-    setInterval(expireStaleSeatHolds, 60 * 1000).unref();
+    await expireStaleP2pSessions(io);
+    pendingTimer = setInterval(purgeExpiredPendingRegistrations, 5 * 60 * 1000);
+    holdTimer = setInterval(expireStaleSeatHolds, 60 * 1000);
+    p2pTimer = setInterval(() => expireStaleP2pSessions(io), 60 * 1000);
+    pendingTimer.unref();
+    holdTimer.unref();
+    p2pTimer.unref();
     console.log('SQLite database connected, foreign keys enabled, migrations applied.');
     server.listen(env.PORT, () => {
       console.log(`CampusSync API running on port ${env.PORT} (${env.NODE_ENV})`);
@@ -222,5 +236,25 @@ async function start() {
     process.exit(1);
   }
 }
+
+async function shutdown(signal) {
+  console.log(`Received ${signal}; shutting down CampusSync API gracefully...`);
+  if (pendingTimer) clearInterval(pendingTimer);
+  if (holdTimer) clearInterval(holdTimer);
+  if (p2pTimer) clearInterval(p2pTimer);
+  io.close();
+  server.close(async () => {
+    try {
+      await sequelize.close();
+    } catch {
+      // Ignore close errors during shutdown
+    }
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 5000).unref();
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 start();

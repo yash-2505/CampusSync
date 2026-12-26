@@ -6,10 +6,11 @@ const getClubs = async (req, res) => {
     const role = req.user?.Role?.Role_name;
     const includeAll = req.query.includeAll === 'true' && (role === 'Admin' || role === 'Club Organizer' || role === 'Faculty/Staff');
     const where = includeAll ? {} : { Status: 'Approved' };
+    const canSeeLeadEmail = role === 'Admin' || role === 'Faculty/Staff';
 
     const clubs = await Club.findAll({
       where,
-      include: [{ model: User, attributes: ['User_id', 'Name', 'Email'] }],
+      include: [{ model: User, attributes: canSeeLeadEmail ? ['User_id', 'Name', 'Email'] : ['User_id', 'Name'] }],
       order: [['Club_id', 'ASC']]
     });
     res.json(clubs);

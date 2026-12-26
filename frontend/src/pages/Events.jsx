@@ -25,18 +25,7 @@ import { useAuth } from '../context/AuthContext';
 import { campusMedia } from '../assets/campusMedia';
 import { API_BASE, apiFetch } from '../lib/api';
 
-const ALL_ROLES = ['Student', 'Faculty/Staff', 'Club Organizer', 'Visitor', 'Admin'];
-const COMPLIMENTARY_PASS_ROLES = ['Admin', 'Faculty/Staff', 'Club Organizer'];
-
-function parseRoles(raw) {
-  if (Array.isArray(raw)) return raw;
-  try {
-    const p = JSON.parse(raw);
-    return Array.isArray(p) && p.length ? p : ALL_ROLES;
-  } catch {
-    return ALL_ROLES;
-  }
-}
+const CAMPUS_STAFF_ROLES = ['Admin', 'Faculty/Staff', 'Club Organizer'];
 
 function formatInr(paise = 0) {
   return `₹${(Number(paise || 0) / 100).toFixed(paise % 100 === 0 ? 0 : 2)}`;
@@ -84,8 +73,8 @@ export const Events = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, myTickets, addTicket, refreshTickets } = useAuth();
-  const isComplimentaryUser = Boolean(user && COMPLIMENTARY_PASS_ROLES.includes(user.role));
-  const showPassesTab = true;
+  const isStaffUser = Boolean(user && CAMPUS_STAFF_ROLES.includes(user.role));
+  const showPassesTab = !isStaffUser || myTickets.length > 0;
   const tabParam = searchParams.get('tab');
   const activeTab = showPassesTab && tabParam === 'my-passes' ? 'my-passes' : 'browse';
 
@@ -109,8 +98,14 @@ export const Events = () => {
   const [feedbackBanner, setFeedbackBanner] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createError, setCreateError] = useState('');
-  const [nowTs] = useState(() => Date.now());
+  const [nowTs, setNowTs] = useState(() => Date.now());
   const minEndLocal = new Date(nowTs - new Date(nowTs).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowTs(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
   const [newEvent, setNewEvent] = useState({
     Title: '',
     Description: '',
@@ -124,8 +119,7 @@ export const Events = () => {
     upi_vpa: '',
     upi_payee_name: 'CampusSync Events',
     upi_is_merchant: false,
-    refund_policy: '',
-    allowed_roles: [...ALL_ROLES]
+    refund_policy: ''
   });
 
   const categories = ['All', 'AI & Hackathons', 'Acoustic & Arts', 'Robotics & Hardware', 'Esports & Athletics', 'Career'];
@@ -148,7 +142,13 @@ export const Events = () => {
       if (clubRes.ok) {
         const clubRows = await clubRes.json();
         setClubs(clubRows);
-        if (clubRows.length > 0) {
+        const preferredClubs =
+          user?.role === 'Club Organizer'
+            ? clubRows.filter((c) => c.Lead_user_id === user.id)
+            : clubRows;
+        if (preferredClubs.length > 0) {
+          setNewEvent((prev) => ({ ...prev, Club_id: prev.Club_id || String(preferredClubs[0].Club_id) }));
+        } else if (clubRows.length > 0) {
           setNewEvent((prev) => ({ ...prev, Club_id: prev.Club_id || String(clubRows[0].Club_id) }));
         }
       }
@@ -157,7 +157,7 @@ export const Events = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     fetchData();
@@ -197,7 +197,7 @@ export const Events = () => {
 
   const handleBookEvent = async (event) => {
     if (!user) {
-      navigate('/login');
+      navigate(`/login?redirect=${encodeURIComponent('/events')}`, { state: { from: '/events' } });
       return;
     }
 
@@ -341,14 +341,6 @@ export const Events = () => {
     }
   };
 
-  const handleToggleAllowedRole = (role) => {
-    setNewEvent((prev) => {
-      const exists = prev.allowed_roles.includes(role);
-      const next = exists ? prev.allowed_roles.filter((r) => r !== role) : [...prev.allowed_roles, role];
-      return { ...prev, allowed_roles: next.length ? next : [role] };
-    });
-  };
-
   const handleCreateEvent = async (e) => {
     e.preventDefault();
     setCreateError('');
@@ -383,8 +375,7 @@ export const Events = () => {
           upi_vpa: '',
           upi_payee_name: 'CampusSync Events',
           upi_is_merchant: false,
-          refund_policy: '',
-          allowed_roles: [...ALL_ROLES]
+          refund_policy: ''
         });
         fetchData();
         confetti({ particleCount: 60, spread: 60 });
@@ -399,24 +390,26 @@ export const Events = () => {
   const filteredEvents = events.filter((evt) => {
     const q = searchQuery.toLowerCase();
     const titleLower = (evt.Title || '').toLowerCase();
+    const haystack = `${evt.Title || ''} ${evt.Description || ''} ${evt.Club?.Club_name || ''}`.toLowerCase();
     const matchesSearch =
       !searchQuery ||
-      titleLower.includes(q) ||
-      (evt.Description || '').toLowerCase().includes(q) ||
-      (evt.Club?.Club_name || '').toLowerCase().includes(q);
+      haystack.includes(q);
 
     const matchesCategory =
       selectedCategory === 'All' ||
-      (selectedCategory === 'AI & Hackathons' && (titleLower.includes('ai') || titleLower.includes('hack') || titleLower.includes('cloud'))) ||
-      (selectedCategory === 'Acoustic & Arts' && (titleLower.includes('music') || titleLower.includes('art') || titleLower.includes('acoustic'))) ||
-      (selectedCategory === 'Robotics & Hardware' && (titleLower.includes('robot') || titleLower.includes('drone') || titleLower.includes('hardware'))) ||
-      (selectedCategory === 'Esports & Athletics' && (titleLower.includes('esport') || titleLower.includes('gaming') || titleLower.includes('athletic') || titleLower.includes('basketball'))) ||
-      (selectedCategory === 'Career' && (titleLower.includes('career') || titleLower.includes('fair') || titleLower.includes('expo')));
+      (selectedCategory === 'AI & Hackathons' && (haystack.includes('ai') || haystack.includes('hack') || haystack.includes('cloud') || haystack.includes('kubernetes'))) ||
+      (selectedCategory === 'Acoustic & Arts' && (haystack.includes('music') || haystack.includes('art') || haystack.includes('acoustic'))) ||
+      (selectedCategory === 'Robotics & Hardware' && (haystack.includes('robot') || haystack.includes('drone') || haystack.includes('hardware'))) ||
+      (selectedCategory === 'Esports & Athletics' && (haystack.includes('esport') || haystack.includes('gaming') || haystack.includes('athletic') || haystack.includes('basketball'))) ||
+      (selectedCategory === 'Career' && (haystack.includes('career') || haystack.includes('fair') || haystack.includes('expo') || titleLower.includes('resume')));
 
     return matchesSearch && matchesCategory;
   });
 
   const canHostEvent = ['Admin', 'Club Organizer', 'Faculty/Staff'].includes(user?.role);
+  const hostableClubs = user?.role === 'Club Organizer'
+    ? clubs.filter((c) => c.Lead_user_id === user.id)
+    : clubs;
 
   if (loading) {
     return (
@@ -440,35 +433,37 @@ export const Events = () => {
                 EVENTS &amp; PASSES
               </h1>
               <p className="text-brand-gray text-sm max-w-xl font-medium">
-                Book free RSVP passes or paid tickets (Razorpay Test Mode &amp; zero-fee Direct UPI QR) with cryptographically signed QR codes.
+                Book free RSVP passes or paid tickets (Students &amp; Visitors) with cryptographically signed QR codes. Campus staff enjoy open entry without passes.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <div className="p-1 rounded-full bg-white/90 backdrop-blur-sm border border-brand-gray-light flex items-center gap-1 text-xs font-bold shadow-sm">
-                <button
-                  onClick={() => setSearchParams({})}
-                  className={`px-5 py-2 rounded-full transition-all cursor-pointer font-condensed tracking-wider text-sm ${
-                    activeTab === 'browse' ? 'bg-brand-black text-white' : 'text-brand-gray hover:text-brand-black'
-                  }`}
-                >
-                  BROWSE
-                </button>
-                <button
-                  onClick={() => setSearchParams({ tab: 'my-passes' })}
-                  className={`px-5 py-2 rounded-full flex items-center gap-1.5 transition-all cursor-pointer font-condensed tracking-wider text-sm ${
-                    activeTab === 'my-passes' ? 'bg-brand-black text-white' : 'text-brand-gray hover:text-brand-black'
-                  }`}
-                >
-                  <Ticket size={13} />
-                  MY PASSES
-                  {myTickets.length > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-brand-yellow text-brand-black font-bold">
-                      {myTickets.length}
-                    </span>
-                  )}
-                </button>
-              </div>
+              {showPassesTab && (
+                <div className="p-1 rounded-full bg-white/90 backdrop-blur-sm border border-brand-gray-light flex items-center gap-1 text-xs font-bold shadow-sm">
+                  <button
+                    onClick={() => setSearchParams({})}
+                    className={`px-5 py-2 rounded-full transition-all cursor-pointer font-condensed tracking-wider text-sm ${
+                      activeTab === 'browse' ? 'bg-brand-black text-white' : 'text-brand-gray hover:text-brand-black'
+                    }`}
+                  >
+                    BROWSE
+                  </button>
+                  <button
+                    onClick={() => setSearchParams({ tab: 'my-passes' })}
+                    className={`px-5 py-2 rounded-full flex items-center gap-1.5 transition-all cursor-pointer font-condensed tracking-wider text-sm ${
+                      activeTab === 'my-passes' ? 'bg-brand-black text-white' : 'text-brand-gray hover:text-brand-black'
+                    }`}
+                  >
+                    <Ticket size={13} />
+                    MY PASSES
+                    {myTickets.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-brand-yellow text-brand-black font-bold">
+                        {myTickets.length}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              )}
 
               {canHostEvent && (
                 <button
@@ -553,9 +548,7 @@ export const Events = () => {
                 {filteredEvents.map((evt) => {
                   const claimedTicket = myTickets.find((t) => t.Event_id === evt.Event_id && t.RSVP_status !== 'Refunded');
                   const isPaid = Boolean(evt.is_paid) && evt.payment_mode !== 'FREE' && Number(evt.ticket_price_paise) > 0;
-                  const showAsPaid = isPaid && !isComplimentaryUser;
-                  const allowedRoles = parseRoles(evt.allowed_roles);
-                  const roleEligible = !user || allowedRoles.includes(user.role);
+                  const showAsPaid = isPaid && !isStaffUser;
                   const percent = Math.min(100, Math.round(((evt.Current_rsvps || 0) / (evt.Max_capacity || 100)) * 100));
                   const isFull = (evt.Current_rsvps || 0) >= evt.Max_capacity;
                   const isEnded = new Date(evt.End_datetime).getTime() <= nowTs;
@@ -570,8 +563,14 @@ export const Events = () => {
                         />
                         <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
                           <span className="pill-badge-black">{getEventBadge(evt.Title)}</span>
-                          <span className={`pill-badge font-bold ${showAsPaid ? 'bg-brand-yellow text-brand-black' : 'bg-emerald-500 text-white'}`}>
-                            {showAsPaid ? formatInr(evt.ticket_price_paise) : 'FREE'}
+                          <span className={`pill-badge font-bold ${
+                            isStaffUser
+                              ? 'bg-emerald-500 text-white'
+                              : showAsPaid
+                                ? 'bg-brand-yellow text-brand-black'
+                                : 'bg-emerald-500 text-white'
+                          }`}>
+                            {isStaffUser ? 'OPEN TO STAFF' : showAsPaid ? formatInr(evt.ticket_price_paise) : 'FREE PASS'}
                           </span>
                           {evt.Status === 'Rescheduled' && <span className="pill-badge-yellow">RESCHEDULED</span>}
                         </div>
@@ -590,8 +589,8 @@ export const Events = () => {
                               <span className="text-[10px] text-amber-700 shrink-0">
                                 {evt.payment_mode === 'RAZORPAY_TEST' ? 'Razorpay Test' : 'Direct UPI'}
                               </span>
-                            ) : isPaid && isComplimentaryUser ? (
-                              <span className="text-[10px] text-emerald-700 shrink-0">Complimentary</span>
+                            ) : isStaffUser ? (
+                              <span className="text-[10px] text-emerald-700 shrink-0">Campus Staff</span>
                             ) : null}
                           </div>
                           <h3 className="font-condensed text-xl tracking-wider text-brand-black">
@@ -603,27 +602,26 @@ export const Events = () => {
                               <Calendar size={12} className="text-brand-yellow" />
                               <span>{new Date(evt.Start_datetime).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <MapPin size={12} className="text-brand-yellow" />
-                              <span>{evt.CampusLocation?.Name || 'Campus Venue'} ({evt.CampusLocation?.Building_name})</span>
-                            </div>
+                            <Link
+                              to={evt.CampusLocation?.Location_id ? `/map?to=${evt.CampusLocation.Location_id}` : '/map'}
+                              className="flex items-center gap-2 hover:text-brand-black transition-colors"
+                            >
+                              <MapPin size={12} className="text-brand-yellow shrink-0" />
+                              <span className="underline decoration-dotted">{evt.CampusLocation?.Name || 'Campus Venue'} ({evt.CampusLocation?.Building_name})</span>
+                            </Link>
                           </div>
                         </div>
 
                         <div className="space-y-3 pt-3 border-t border-brand-gray-light">
                           <div className="flex justify-between text-[11px] font-bold text-brand-gray uppercase tracking-wider">
-                            <span>Capacity</span>
+                            <span>Student / Visitor Passes</span>
                             <span>{evt.Current_rsvps || 0} / {evt.Max_capacity}</span>
                           </div>
                           <div className="w-full h-1.5 rounded-full bg-brand-off-white overflow-hidden">
                             <div className="h-full rounded-full bg-brand-yellow transition-all duration-500" style={{ width: `${percent}%` }} />
                           </div>
 
-                          {!roleEligible ? (
-                            <div className="w-full py-2.5 rounded-full bg-brand-off-white border border-brand-gray-light text-brand-gray-dark text-[11px] font-bold flex items-center justify-center gap-1.5">
-                              <ShieldCheck size={13} className="text-amber-500" /> RESTRICTED TO {allowedRoles.join(', ').toUpperCase()}
-                            </div>
-                          ) : claimedTicket?.RSVP_status === 'PendingPayment' ? (
+                          {claimedTicket?.RSVP_status === 'PendingPayment' ? (
                             <button
                               onClick={() => openCheckoutForOrder(claimedTicket.order_id || claimedTicket.PaymentOrder?.order_id)}
                               className="btn-pill-yellow w-full justify-center cursor-pointer text-xs"
@@ -641,6 +639,10 @@ export const Events = () => {
                             <div className="w-full py-2.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-xs font-bold flex items-center justify-center gap-1.5">
                               <Clock size={14} /> EVENT ENDED
                             </div>
+                          ) : isStaffUser ? (
+                            <div className="w-full py-2.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center justify-center gap-1.5">
+                              <ShieldCheck size={14} /> CAMPUS STAFF • NO PASS NEEDED
+                            </div>
                           ) : (
                             <button
                               onClick={() => handleBookEvent(evt)}
@@ -649,7 +651,7 @@ export const Events = () => {
                             >
                               {showAsPaid ? <IndianRupee size={14} /> : <Ticket size={14} />}
                               {!user
-                                ? 'SIGN IN TO BOOK'
+                                ? 'SIGN IN FOR PASS'
                                 : isPaid && isFull
                                   ? 'SOLD OUT'
                                   : showAsPaid
@@ -682,9 +684,7 @@ export const Events = () => {
                       {filteredEvents.map((evt) => {
                         const claimedTicket = myTickets.find((t) => t.Event_id === evt.Event_id && t.RSVP_status !== 'Refunded');
                         const isPaid = Boolean(evt.is_paid) && evt.payment_mode !== 'FREE' && Number(evt.ticket_price_paise) > 0;
-                        const showAsPaid = isPaid && !isComplimentaryUser;
-                        const allowedRoles = parseRoles(evt.allowed_roles);
-                        const roleEligible = !user || allowedRoles.includes(user.role);
+                        const showAsPaid = isPaid && !isStaffUser;
                         const isFull = (evt.Current_rsvps || 0) >= evt.Max_capacity;
                         const isEnded = new Date(evt.End_datetime).getTime() <= nowTs;
                         return (
@@ -694,14 +694,12 @@ export const Events = () => {
                               <div className="text-[11px] text-brand-gray">{evt.Club?.Club_name}</div>
                             </td>
                             <td className="py-4 px-6 font-bold">
-                              {showAsPaid ? formatInr(evt.ticket_price_paise) : <span className="text-emerald-700">FREE</span>}
+                              {isStaffUser ? <span className="text-emerald-700">STAFF OPEN</span> : showAsPaid ? formatInr(evt.ticket_price_paise) : <span className="text-emerald-700">FREE</span>}
                             </td>
                             <td className="py-4 px-6 text-brand-gray">{evt.CampusLocation?.Name}</td>
                             <td className="py-4 px-6 text-brand-gray">{evt.Current_rsvps || 0} / {evt.Max_capacity}</td>
                             <td className="py-4 px-6 text-right">
-                              {!roleEligible ? (
-                                <span className="pill-badge bg-slate-100 text-slate-500">RESTRICTED</span>
-                              ) : claimedTicket?.RSVP_status === 'PendingPayment' ? (
+                              {claimedTicket?.RSVP_status === 'PendingPayment' ? (
                                 <button
                                   onClick={() => openCheckoutForOrder(claimedTicket.order_id || claimedTicket.PaymentOrder?.order_id)}
                                   className="btn-pill-yellow btn-pill-sm cursor-pointer"
@@ -717,6 +715,8 @@ export const Events = () => {
                                 </button>
                               ) : isEnded ? (
                                 <span className="pill-badge bg-slate-100 text-slate-500">ENDED</span>
+                              ) : isStaffUser ? (
+                                <span className="pill-badge bg-emerald-50 text-emerald-700 border border-emerald-200">NO PASS NEEDED</span>
                               ) : isPaid && isFull ? (
                                 <span className="pill-badge bg-slate-100 text-slate-500">SOLD OUT</span>
                               ) : (
@@ -748,12 +748,23 @@ export const Events = () => {
             {!user ? (
               <div className="p-14 text-center rounded-2xl bg-white border border-brand-gray-light shadow-card space-y-4">
                 <h3 className="font-condensed text-xl tracking-wider text-brand-black">SIGN IN TO VIEW YOUR PASSES</h3>
-                <p className="text-sm text-brand-gray max-w-sm mx-auto">
-                  Your confirmed tickets, payment holds, and signed QR admission passes sync securely with your account.
+                <p className="text-sm text-brand-gray max-w-md mx-auto">
+                  Event passes are issued to Students and Visitors. Sign in or create a free Visitor account to book passes and view your signed QR codes.
                 </p>
-                <button onClick={() => navigate('/login')} className="btn-pill-yellow cursor-pointer">
-                  SIGN IN
-                </button>
+                <div className="flex flex-wrap justify-center gap-3">
+                  <button
+                    onClick={() => navigate(`/login?redirect=${encodeURIComponent('/events?tab=my-passes')}`, { state: { from: '/events?tab=my-passes' } })}
+                    className="btn-pill-yellow cursor-pointer"
+                  >
+                    SIGN IN
+                  </button>
+                  <button
+                    onClick={() => navigate(`/register?role=Visitor&redirect=${encodeURIComponent('/events?tab=my-passes')}`, { state: { from: '/events?tab=my-passes' } })}
+                    className="btn-pill-outline cursor-pointer"
+                  >
+                    REGISTER AS VISITOR
+                  </button>
+                </div>
               </div>
             ) : myTickets.length === 0 ? (
               <div className="p-16 text-center rounded-2xl bg-white/85 backdrop-blur-sm border border-brand-gray-light shadow-card space-y-4">
@@ -1095,7 +1106,7 @@ export const Events = () => {
                   onChange={(e) => setNewEvent({ ...newEvent, Club_id: e.target.value })}
                   className="input-dbtm"
                 >
-                  {clubs.map((c) => (
+                  {hostableClubs.map((c) => (
                     <option key={c.Club_id} value={c.Club_id}>{c.Club_name}</option>
                   ))}
                 </select>
@@ -1225,26 +1236,9 @@ export const Events = () => {
                   </div>
                 )}
 
-                <div>
-                  <label className="label-dbtm">Allowed Roles</label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ALL_ROLES.map((role) => {
-                      const active = newEvent.allowed_roles.includes(role);
-                      return (
-                        <button
-                          key={role}
-                          type="button"
-                          onClick={() => handleToggleAllowedRole(role)}
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer border ${
-                            active ? 'bg-brand-black text-white border-brand-black' : 'bg-white text-brand-gray border-brand-gray-light'
-                          }`}
-                        >
-                          {role}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                <p className="text-[11px] text-brand-gray font-medium">
+                  Passes apply to <strong>Students</strong> and <strong>Visitors</strong> only — campus staff have open entry without a pass.
+                </p>
               </div>
 
               <button type="submit" className="btn-pill-yellow w-full justify-center cursor-pointer">

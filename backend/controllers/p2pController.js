@@ -3,22 +3,41 @@ const UserLiveLocation = require('../models/UserLiveLocation');
 const P2PLocation = require('../models/P2PLocation');
 const User = require('../models/User');
 const Role = require('../models/Role');
+const { isWithinAuCampus } = require('../utils/campusBounds');
 
-const getActivePeers = async (req, res) => {
+async function expireStaleP2pSessions(io = null) {
   try {
-    // Expire old P2P sessions automatically
     const now = new Date();
     const expiredSessions = await P2PLocation.findAll({
       where: { Is_active: true, Expires_at: { [Op.lt]: now } }
     });
-    for (const sess of expiredSessions) {
-      sess.Is_active = false;
-      await sess.save();
-      await UserLiveLocation.update(
-        { is_sharing: false },
-        { where: { User_id: sess.Sender_id } }
-      );
+    if (expiredSessions.length === 0) return 0;
+
+    const expiredUserIds = [...new Set(expiredSessions.map((s) => s.Sender_id))];
+    await P2PLocation.update(
+      { Is_active: false },
+      { where: { Is_active: true, Expires_at: { [Op.lt]: now } } }
+    );
+    await UserLiveLocation.update(
+      { is_sharing: false },
+      { where: { User_id: { [Op.in]: expiredUserIds } } }
+    );
+
+    if (io) {
+      for (const uid of expiredUserIds) {
+        io.emit('peerLocationStopped', { User_id: uid });
+      }
     }
+    return expiredUserIds.length;
+  } catch (err) {
+    console.error('Error expiring stale P2P sessions:', err.message);
+    return 0;
+  }
+}
+
+const getActivePeers = async (req, res) => {
+  try {
+    await expireStaleP2pSessions(req.app.get('io'));
 
     const activeLocations = await UserLiveLocation.findAll({
       where: { is_sharing: true },
@@ -42,18 +61,25 @@ const getActivePeers = async (req, res) => {
 const startSharing = async (req, res) => {
   try {
     const { Latitude, Longitude, floor_level, status_activity, Duration_min } = req.body;
-    const lat = Number(Latitude ?? 23.0365);
-    const lng = Number(Longitude ?? 72.5539);
+    const lat = Number(Latitude);
+    const lng = Number(Longitude);
+    if (!isWithinAuCampus(lat, lng)) {
+      return res.status(400).json({
+        error: 'Peer Radar coordinates must be inside the Ahmedabad University campus perimeter.'
+      });
+    }
     const duration = Math.min(120, Math.max(5, Number(Duration_min || 15)));
     const expiresAt = new Date(Date.now() + duration * 60 * 1000);
+    const cleanFloor = String(floor_level || 'Ground Floor').trim().slice(0, 20);
+    const cleanActivity = String(status_activity || 'On Campus').trim().slice(0, 100);
 
     let live = await UserLiveLocation.findOne({ where: { User_id: req.user.User_id } });
     if (live) {
       await live.update({
         Latitude: lat,
         Longitude: lng,
-        floor_level: floor_level || 'Ground Floor',
-        status_activity: status_activity || 'On Campus',
+        floor_level: cleanFloor,
+        status_activity: cleanActivity,
         is_sharing: true,
         last_ping_time: new Date()
       });
@@ -62,12 +88,17 @@ const startSharing = async (req, res) => {
         User_id: req.user.User_id,
         Latitude: lat,
         Longitude: lng,
-        floor_level: floor_level || 'Ground Floor',
-        status_activity: status_activity || 'On Campus',
+        floor_level: cleanFloor,
+        status_activity: cleanActivity,
         is_sharing: true,
         last_ping_time: new Date()
       });
     }
+
+    await P2PLocation.update(
+      { Is_active: false },
+      { where: { Sender_id: req.user.User_id, Is_active: true } }
+    );
 
     await P2PLocation.create({
       Sender_id: req.user.User_id,
@@ -88,6 +119,7 @@ const startSharing = async (req, res) => {
       status_activity: live.status_activity,
       is_sharing: true,
       last_ping_time: live.last_ping_time,
+      expiresAt,
       User: {
         User_id: req.user.User_id,
         Name: req.user.Name,
@@ -128,6 +160,7 @@ const stopSharing = async (req, res) => {
 };
 
 module.exports = {
+  expireStaleP2pSessions,
   getActivePeers,
   startSharing,
   stopSharing

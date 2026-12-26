@@ -23,20 +23,45 @@ const getAnnouncements = async (req, res) => {
 const createAnnouncement = async (req, res) => {
   try {
     const { Title, Message, Scope, Department, Club_id } = req.body;
-    if (!Title || !Message) {
+    if (!Title || !String(Title).trim() || !Message || !String(Message).trim()) {
       return res.status(400).json({ error: 'Title and message are required' });
     }
 
+    const role = req.user.Role?.Role_name;
     const validScopes = ['Campus', 'Department', 'Club'];
-    const resolvedScope = validScopes.includes(Scope) ? Scope : 'Campus';
+    let resolvedScope = validScopes.includes(Scope) ? Scope : 'Campus';
+
+    if (role === 'Club Organizer') {
+      resolvedScope = 'Club';
+      if (!Club_id) {
+        return res.status(400).json({ error: 'Select the approved club you lead to post a club announcement' });
+      }
+    } else if (role === 'Faculty/Staff' && resolvedScope === 'Campus') {
+      resolvedScope = 'Department';
+    }
+
+    let resolvedClubId = null;
+    if (resolvedScope === 'Club') {
+      if (!Club_id) {
+        return res.status(400).json({ error: 'Club_id is required for Club announcements' });
+      }
+      const club = await Club.findByPk(Number(Club_id));
+      if (!club || club.Status !== 'Approved') {
+        return res.status(404).json({ error: 'Approved club not found' });
+      }
+      if (role === 'Club Organizer' && club.Lead_user_id !== req.user.User_id) {
+        return res.status(403).json({ error: 'You can only post announcements for clubs you lead.' });
+      }
+      resolvedClubId = club.Club_id;
+    }
 
     const announcement = await Announcement.create({
       User_id: req.user.User_id,
-      Club_id: resolvedScope === 'Club' && Club_id ? Number(Club_id) : null,
-      Title: Title.trim(),
-      Message: Message.trim(),
+      Club_id: resolvedClubId,
+      Title: String(Title).trim().slice(0, 150),
+      Message: String(Message).trim().slice(0, 2000),
       Scope: resolvedScope,
-      Department: resolvedScope === 'Department' ? (Department || 'General') : null,
+      Department: resolvedScope === 'Department' ? String(Department || 'General').trim().slice(0, 100) : null,
       Status: 'Active'
     });
 

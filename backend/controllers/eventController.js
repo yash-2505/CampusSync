@@ -31,10 +31,11 @@ const {
 const { UPI_VPA_REGEX } = require('../utils/validation');
 
 const VALID_ROLES = ['Student', 'Faculty/Staff', 'Club Organizer', 'Visitor', 'Admin'];
-const COMPLIMENTARY_PASS_ROLES = ['Admin', 'Faculty/Staff', 'Club Organizer'];
+const CAMPUS_STAFF_ROLES = ['Admin', 'Faculty/Staff', 'Club Organizer'];
+const PASS_ELIGIBLE_ROLES = ['Student', 'Visitor'];
 
-function hasComplimentaryPass(roleName) {
-  return COMPLIMENTARY_PASS_ROLES.includes(roleName);
+function isCampusStaffRole(roleName) {
+  return CAMPUS_STAFF_ROLES.includes(roleName);
 }
 
 async function claimSeatAtomically(eventId, transaction) {
@@ -73,11 +74,8 @@ function normalizeEventPaymentFields(body, fallbackEvent = null) {
     }
   }
 
-  let allowedRolesArr = parseAllowedRoles(fallbackEvent?.allowed_roles);
-  if (Array.isArray(body.allowed_roles) && body.allowed_roles.length > 0) {
-    allowedRolesArr = body.allowed_roles.filter((r) => VALID_ROLES.includes(r));
-    if (allowedRolesArr.length === 0) allowedRolesArr = VALID_ROLES;
-  }
+  // Campus staff always have open access; passes are issued to Students & Visitors
+  const allowedRolesArr = [...VALID_ROLES];
 
   return {
     is_paid,
@@ -118,14 +116,16 @@ const getEvents = async (req, res) => {
       ],
       order: [['Start_datetime', 'ASC']]
     });
-    const isComplimentaryUser = hasComplimentaryPass(role);
+    const isStaffUser = isCampusStaffRole(role);
     const enriched = events.map((evt) => {
       const json = evt.toJSON();
       const eventIsPaid = Boolean(json.is_paid) && json.payment_mode !== 'FREE' && Number(json.ticket_price_paise) > 0;
       return {
         ...json,
-        is_complimentary_for_user: Boolean(isComplimentaryUser && eventIsPaid),
-        effective_price_paise: isComplimentaryUser ? 0 : (eventIsPaid ? Number(json.ticket_price_paise) : 0)
+        staff_open_access: isStaffUser,
+        requires_pass: !isStaffUser,
+        is_complimentary_for_user: Boolean(isStaffUser && eventIsPaid),
+        effective_price_paise: isStaffUser ? 0 : (eventIsPaid ? Number(json.ticket_price_paise) : 0)
       };
     });
     res.json(enriched);
@@ -140,6 +140,20 @@ const createEvent = async (req, res) => {
     const { Club_id, Location_id, Title, Description, Start_datetime, End_datetime, Max_capacity } = req.body;
     if (!Club_id || !Location_id || !Title || !Description || !Start_datetime) {
       return res.status(400).json({ error: 'Club, venue, title, description, and start time are required' });
+    }
+
+    const role = req.user.Role?.Role_name;
+    const club = await Club.findByPk(Number(Club_id));
+    if (!club || club.Status !== 'Approved') {
+      return res.status(404).json({ error: 'Approved hosting club not found' });
+    }
+    if (role === 'Club Organizer' && club.Lead_user_id !== req.user.User_id) {
+      return res.status(403).json({ error: 'You can only publish events for clubs you lead.' });
+    }
+
+    const venueLoc = await CampusLocation.findByPk(Number(Location_id));
+    if (!venueLoc) {
+      return res.status(404).json({ error: 'Selected campus venue not found' });
     }
 
     const start = new Date(Start_datetime);
@@ -171,7 +185,6 @@ const createEvent = async (req, res) => {
       });
     }
 
-    const role = req.user.Role?.Role_name;
     const autoApprove = role === 'Admin' || role === 'Faculty/Staff';
 
     const newEvent = await Event.create({
@@ -232,10 +245,37 @@ const updateEvent = async (req, res) => {
     if (isNaN(nextStart.getTime()) || isNaN(nextEnd.getTime()) || nextEnd <= nextStart) {
       return res.status(400).json({ error: 'End time must be after start time' });
     }
+    if (nextStatus !== 'Cancelled' && nextEnd <= new Date()) {
+      return res.status(400).json({ error: 'End time must be in the future for active or rescheduled events' });
+    }
+    if (Max_capacity !== undefined && Number(Max_capacity) < Number(event.Current_rsvps || 0)) {
+      return res.status(400).json({
+        error: `Capacity cannot be lowered below current booked passes (${event.Current_rsvps}).`
+      });
+    }
 
     const paymentFields = normalizeEventPaymentFields(req.body, event);
     if (paymentFields.error) {
       return res.status(400).json({ error: paymentFields.error });
+    }
+
+    const paymentConfigChanged =
+      paymentFields.payment_mode !== event.payment_mode ||
+      Number(paymentFields.ticket_price_paise) !== Number(event.ticket_price_paise) ||
+      Boolean(paymentFields.is_paid) !== Boolean(event.is_paid);
+
+    if (paymentConfigChanged) {
+      const existingOrderCount = await PaymentOrder.count({
+        where: {
+          event_id: event.Event_id,
+          status: { [Op.in]: ['Created', 'PendingVerification', 'Paid'] }
+        }
+      });
+      if (existingOrderCount > 0) {
+        return res.status(409).json({
+          error: 'Cannot change ticket price or payment mode after bookings or payment orders have been created.'
+        });
+      }
     }
 
     if (nextStatus !== 'Cancelled') {
@@ -339,9 +379,15 @@ const bookEvent = async (req, res) => {
     }
 
     const allowedRoles = parseAllowedRoles(eventPreview.allowed_roles);
-    if (!allowedRoles.includes(userRole)) {
+    if (isCampusStaffRole(userRole)) {
+      return res.status(400).json({
+        error: 'Campus staff have open access to all events — passes are only issued for Students and Visitors.',
+        staffOpenAccess: true
+      });
+    }
+    if (!PASS_ELIGIBLE_ROLES.includes(userRole) || !allowedRoles.includes(userRole)) {
       return res.status(403).json({
-        error: `This event is restricted to: ${allowedRoles.join(', ')}`
+        error: `Event passes are only available to: ${PASS_ELIGIBLE_ROLES.join(', ')}`
       });
     }
 
@@ -358,23 +404,6 @@ const bookEvent = async (req, res) => {
     if (existingTicket) {
       if (existingTicket.RSVP_status === 'PendingPayment' && existingTicket.PaymentOrder) {
         const ord = existingTicket.PaymentOrder;
-        if (hasComplimentaryPass(userRole)) {
-          const freshJti = generateQrJti();
-          const { qrDataUrl } = await buildSignedPassQr({ jti: freshJti, code: existingTicket.Ticket_code, eventId });
-          await sequelize.transaction(async (t) => {
-            await existingTicket.update(
-              { RSVP_status: 'Confirmed', qr_token_jti: freshJti, QR_payload: qrDataUrl, amount_paise: 0 },
-              { transaction: t }
-            );
-            await ord.update({ status: 'Failed', rejection_reason: 'Upgraded to complimentary role pass' }, { transaction: t });
-          });
-          return res.status(200).json({
-            message: `Complimentary ${userRole} pass confirmed — no payment required.`,
-            requiresPayment: false,
-            ticket: existingTicket,
-            event: eventPreview
-          });
-        }
         let upi = null;
         if (ord.provider === 'UPI_MANUAL') {
           const vpa = eventPreview.upi_vpa || env.DEFAULT_UPI_VPA;
@@ -413,15 +442,11 @@ const bookEvent = async (req, res) => {
       Boolean(eventPreview.is_paid) &&
       eventPreview.payment_mode !== 'FREE' &&
       Number(eventPreview.ticket_price_paise) > 0;
-    const isComplimentary = hasComplimentaryPass(userRole);
 
-    // --- FREE EVENT OR COMPLIMENTARY ROLE PASS PATH (Admin / Faculty / Club Organizer) ---
-    if (!isPaidEvent || isComplimentary) {
+    // --- FREE EVENT PATH (Students & Visitors) ---
+    if (!isPaidEvent) {
       const txResult = await sequelize.transaction(async (t) => {
         const claimedSeat = await claimSeatAtomically(eventId, t);
-        if (!claimedSeat && isPaidEvent && isComplimentary) {
-          return { soldOut: true };
-        }
         const rsvpStatus = claimedSeat ? 'Confirmed' : 'Waitlisted';
 
         const code = generateTicketCode();
@@ -445,10 +470,6 @@ const bookEvent = async (req, res) => {
         return { ticket, rsvpStatus, claimedSeat };
       });
 
-      if (txResult.soldOut) {
-        return res.status(409).json({ error: 'Sold out — no seats remaining for this event.' });
-      }
-
       const venue = eventPreview.CampusLocation
         ? `${eventPreview.CampusLocation.Name} (${eventPreview.CampusLocation.Floor_level})`
         : 'Ahmedabad University Campus';
@@ -464,13 +485,11 @@ const bookEvent = async (req, res) => {
       }).catch((err) => console.error('Free pass email failed:', err.message));
 
       return res.status(201).json({
-        message: isPaidEvent && isComplimentary
-          ? `Complimentary ${userRole} pass confirmed — no payment required.`
-          : txResult.claimedSeat
-            ? 'RSVP confirmed — signed QR pass ready.'
-            : 'Event full — added to waitlist.',
+        message: txResult.claimedSeat
+          ? 'RSVP confirmed — signed QR pass ready.'
+          : 'Event full — added to waitlist.',
         requiresPayment: false,
-        complimentary: Boolean(isPaidEvent && isComplimentary),
+        complimentary: false,
         ticket: txResult.ticket,
         event: eventPreview
       });

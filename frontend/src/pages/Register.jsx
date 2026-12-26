@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   User,
   Mail,
@@ -28,8 +28,15 @@ const EMPTY_FORM = {
 
 const Register = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const regParams = new URLSearchParams(location.search);
+  const initialRole = ['Student', 'Club Organizer', 'Faculty/Staff', 'Visitor'].includes(regParams.get('role'))
+    ? regParams.get('role')
+    : 'Student';
+  const rawRedirect = regParams.get('redirect') || location.state?.from || '';
+  const safeRedirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '';
   const [step, setStep] = useState('form'); // 'form' | 'verify'
-  const [formData, setFormData] = useState(EMPTY_FORM);
+  const [formData, setFormData] = useState({ ...EMPTY_FORM, Role_name: initialRole });
   const [pendingToken, setPendingToken] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState('');
@@ -138,10 +145,11 @@ const Register = () => {
       const data = await res.json();
       if (res.ok) {
         setPendingToken('');
-        navigate('/login', {
+        navigate(safeRedirect ? `/login?redirect=${encodeURIComponent(safeRedirect)}` : '/login', {
           state: {
             email: formData.Email.trim(),
-            infoMessage: data.message
+            infoMessage: data.message,
+            from: safeRedirect || undefined
           }
         });
       } else {
@@ -358,8 +366,13 @@ const Register = () => {
                 <option value="Student">Student (Requires Faculty/Staff Approval)</option>
                 <option value="Club Organizer">Club Organizer (Requires Admin Approval)</option>
                 <option value="Faculty/Staff">Faculty / Staff (Requires Admin Approval)</option>
-                <option value="Visitor">Visitor (Active After Email OTP Verification)</option>
+                <option value="Visitor">Visitor (Instant Access After Email Verification)</option>
               </select>
+              {formData.Role_name === 'Visitor' && (
+                <p className="mt-1 text-[10px] text-emerald-700 font-medium">
+                  Visitor accounts activate immediately after email OTP verification — explore the live campus map, book Visitor event passes, and verify tickets.
+                </p>
+              )}
             </div>
 
             {isCampusMember && (
@@ -445,7 +458,10 @@ const Register = () => {
 
         <p className="mt-6 text-center text-xs text-brand-gray">
           Already registered?{' '}
-          <Link to="/login" className="font-bold text-brand-black hover:text-amber-600 transition-colors">
+          <Link
+            to={safeRedirect ? `/login?redirect=${encodeURIComponent(safeRedirect)}` : '/login'}
+            className="font-bold text-brand-black hover:text-amber-600 transition-colors"
+          >
             Sign in
           </Link>
         </p>
