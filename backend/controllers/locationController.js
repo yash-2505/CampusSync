@@ -15,15 +15,32 @@ function haversineMeters(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function compassDirection(lat1, lon1, lat2, lon2) {
+function bearingDeg(lat1, lon1, lat2, lon2) {
   const dLon = ((lon2 - lon1) * Math.PI) / 180;
   const y = Math.sin(dLon) * Math.cos((lat2 * Math.PI) / 180);
   const x =
     Math.cos((lat1 * Math.PI) / 180) * Math.sin((lat2 * Math.PI) / 180) -
     Math.sin((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.cos(dLon);
-  const deg = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+function compassDirection(lat1, lon1, lat2, lon2) {
+  const deg = bearingDeg(lat1, lon1, lat2, lon2);
   const dirs = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
   return dirs[Math.round(deg / 45) % 8];
+}
+
+function relativeTurn(prevLat, prevLng, currLat, currLng, nextLat, nextLng) {
+  const b1 = bearingDeg(prevLat, prevLng, currLat, currLng);
+  const b2 = bearingDeg(currLat, currLng, nextLat, nextLng);
+  let delta = ((b2 - b1 + 540) % 360) - 180;
+  if (Math.abs(delta) <= 22) return { maneuver: 'straight', phrase: 'Continue straight' };
+  if (delta > 22 && delta <= 65) return { maneuver: 'slight-right', phrase: 'Bear right' };
+  if (delta > 65 && delta <= 125) return { maneuver: 'right', phrase: 'Turn right' };
+  if (delta > 125) return { maneuver: 'sharp-right', phrase: 'Turn sharp right' };
+  if (delta < -22 && delta >= -65) return { maneuver: 'slight-left', phrase: 'Bear left' };
+  if (delta < -65 && delta >= -125) return { maneuver: 'left', phrase: 'Turn left' };
+  return { maneuver: 'sharp-left', phrase: 'Turn sharp left' };
 }
 
 function findNearestNode(point, nodes) {
@@ -353,66 +370,143 @@ const calculateRoute = async (req, res) => {
 
     let totalMeters = 0;
     let hasStairs = false;
-    const steps = [
-      startLoc
-        ? `Start at ${startLoc.Name} (${startLoc.Building_name} • ${startLoc.Floor_level})`
-        : 'Start from your live campus position'
-    ];
     const coordinates = [[originLat, originLng]];
     const pathNodes = [];
+    const stepDetails = [
+      {
+        index: 0,
+        maneuver: 'depart',
+        distanceMeters: 0,
+        floorLevel: originPoint.Floor_level,
+        coordinate: [originLat, originLng],
+        segmentCoords: [[originLat, originLng]],
+        text: startLoc
+          ? `Start at ${startLoc.Name} (${startLoc.Building_name} • ${startLoc.Floor_level})`
+          : 'Start from your live campus position'
+      }
+    ];
+
+    const pushCoordIfDistinct = (lat, lng) => {
+      const last = coordinates[coordinates.length - 1];
+      if (!last || haversineMeters(last[0], last[1], lat, lng) >= 4) {
+        coordinates.push([lat, lng]);
+      }
+    };
 
     for (let i = 0; i < pathIds.length; i++) {
       const node = nodeMap.get(pathIds[i]);
       if (!node) continue;
+      const nLat = Number(node.Latitude);
+      const nLng = Number(node.Longitude);
       pathNodes.push({
         Node_id: node.Node_id,
         Node_name: node.Node_name,
         Floor_level: node.Floor_level,
-        Latitude: Number(node.Latitude),
-        Longitude: Number(node.Longitude)
+        Latitude: nLat,
+        Longitude: nLng
       });
-      coordinates.push([Number(node.Latitude), Number(node.Longitude)]);
+      pushCoordIfDistinct(nLat, nLng);
 
       if (i > 0) {
         const prevNode = nodeMap.get(pathIds[i - 1]);
+        const prevPrevNode = i > 1 ? nodeMap.get(pathIds[i - 2]) : null;
         const edge = prevEdge.get(pathIds[i]);
-        if (edge) {
+        if (edge && prevNode) {
+          const segDist = Math.round(edge.distance);
           totalMeters += edge.distance;
-          const dir = prevNode
-            ? compassDirection(Number(prevNode.Latitude), Number(prevNode.Longitude), Number(node.Latitude), Number(node.Longitude))
-            : 'ahead';
+          const pLat = Number(prevNode.Latitude);
+          const pLng = Number(prevNode.Longitude);
+          const dir = compassDirection(pLat, pLng, nLat, nLng);
+
           if (edge.is_stairs) {
             hasStairs = true;
-            steps.push(`Take stairs (${Math.round(edge.distance)}m) via ${node.Node_name} to ${node.Floor_level}`);
-          } else if (prevNode && prevNode.Floor_level !== node.Floor_level) {
-            steps.push(`Take elevator/ramp (${Math.round(edge.distance)}m) via ${node.Node_name} to ${node.Floor_level}`);
+            stepDetails.push({
+              index: stepDetails.length,
+              maneuver: 'stairs',
+              distanceMeters: segDist,
+              floorLevel: node.Floor_level,
+              coordinate: [nLat, nLng],
+              segmentCoords: [[pLat, pLng], [nLat, nLng]],
+              text: `Take stairs (${segDist}m) via ${node.Node_name} to ${node.Floor_level}`
+            });
+          } else if (prevNode.Floor_level !== node.Floor_level) {
+            stepDetails.push({
+              index: stepDetails.length,
+              maneuver: 'elevator',
+              distanceMeters: segDist,
+              floorLevel: node.Floor_level,
+              coordinate: [nLat, nLng],
+              segmentCoords: [[pLat, pLng], [nLat, nLng]],
+              text: `Take accessible elevator/ramp (${segDist}m) via ${node.Node_name} to ${node.Floor_level}`
+            });
           } else {
-            steps.push(`Walk ${Math.round(edge.distance)}m ${dir} toward ${node.Node_name}`);
+            const turn = prevPrevNode
+              ? relativeTurn(Number(prevPrevNode.Latitude), Number(prevPrevNode.Longitude), pLat, pLng, nLat, nLng)
+              : { maneuver: 'straight', phrase: null };
+            stepDetails.push({
+              index: stepDetails.length,
+              maneuver: turn.maneuver,
+              distanceMeters: segDist,
+              floorLevel: node.Floor_level,
+              coordinate: [nLat, nLng],
+              segmentCoords: [[pLat, pLng], [nLat, nLng]],
+              text: turn.phrase
+                ? `${turn.phrase} and walk ${segDist}m ${dir} along ${node.Node_name}`
+                : `Head ${dir} ${segDist}m along ${node.Node_name}`
+            });
           }
         }
       } else {
-        const entryDist = Math.round(haversineMeters(originLat, originLng, Number(node.Latitude), Number(node.Longitude)));
-        const dir = compassDirection(originLat, originLng, Number(node.Latitude), Number(node.Longitude));
+        const entryDist = Math.round(haversineMeters(originLat, originLng, nLat, nLng));
+        const dir = compassDirection(originLat, originLng, nLat, nLng);
         if (entryDist >= 8) {
           totalMeters += entryDist;
-          steps.push(`Head ${entryDist}m ${dir} to ${node.Node_name} (${node.Floor_level})`);
-        } else {
-          steps.push(`Enter ${node.Node_name} (${node.Floor_level})`);
+          stepDetails.push({
+            index: stepDetails.length,
+            maneuver: 'straight',
+            distanceMeters: entryDist,
+            floorLevel: node.Floor_level,
+            coordinate: [nLat, nLng],
+            segmentCoords: [[originLat, originLng], [nLat, nLng]],
+            text: `Head ${entryDist}m ${dir} to ${node.Node_name} (${node.Floor_level})`
+          });
         }
       }
     }
 
+    const endLat = Number(endLoc.Latitude);
+    const endLng = Number(endLoc.Longitude);
     const exitDist = Math.round(
-      haversineMeters(Number(endNode.Latitude), Number(endNode.Longitude), Number(endLoc.Latitude), Number(endLoc.Longitude))
+      haversineMeters(Number(endNode.Latitude), Number(endNode.Longitude), endLat, endLng)
     );
-    if (exitDist >= 8) totalMeters += exitDist;
+    if (exitDist >= 8) {
+      totalMeters += exitDist;
+      const dir = compassDirection(Number(endNode.Latitude), Number(endNode.Longitude), endLat, endLng);
+      stepDetails.push({
+        index: stepDetails.length,
+        maneuver: 'straight',
+        distanceMeters: exitDist,
+        floorLevel: endLoc.Floor_level,
+        coordinate: [endLat, endLng],
+        segmentCoords: [[Number(endNode.Latitude), Number(endNode.Longitude)], [endLat, endLng]],
+        text: `Continue ${exitDist}m ${dir} to ${endLoc.Name}`
+      });
+    }
 
-    coordinates.push([Number(endLoc.Latitude), Number(endLoc.Longitude)]);
-    steps.push(`Arrive at ${endLoc.Name} (${endLoc.Building_name} • ${endLoc.Floor_level})`);
+    pushCoordIfDistinct(endLat, endLng);
+    stepDetails.push({
+      index: stepDetails.length,
+      maneuver: 'arrive',
+      distanceMeters: 0,
+      floorLevel: endLoc.Floor_level,
+      coordinate: [endLat, endLng],
+      segmentCoords: [[endLat, endLng]],
+      text: `Arrive at ${endLoc.Name} (${endLoc.Building_name} • ${endLoc.Floor_level})`
+    });
 
     const roundedMeters = Math.round(totalMeters) || Math.round(haversineMeters(
       originLat, originLng,
-      Number(endLoc.Latitude), Number(endLoc.Longitude)
+      endLat, endLng
     ));
     const walkMinutes = Math.max(1, Math.round(roundedMeters / 75));
 
@@ -425,7 +519,8 @@ const calculateRoute = async (req, res) => {
       stairFreeRequested: preferStairFree,
       coordinates,
       nodes: pathNodes,
-      steps
+      steps: stepDetails.map((s) => s.text),
+      stepDetails
     });
   } catch (error) {
     console.error('Error calculating route:', error);

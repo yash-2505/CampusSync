@@ -178,6 +178,12 @@ cd frontend && npm run build
 
 ## 9. Change Log
 
+### 2026-12-26 — Dedicated Map Tabs (Search / Directions / Peers) & Improved Path Geometry
+- Reorganized the `CampusMap.jsx` Wayfinder sidebar into three dedicated tabs (**Search**, **Directions**, and **Peers**) so searching venues/filters, inspecting turn-by-turn routes, and managing Peer Radar each get clean dedicated views.
+- Upgraded `calculateRoute()` in `backend/controllers/locationController.js` and the AU pedestrian walkway graph in `backend/seed.js` (22 nodes aligned to OSM buildings/junctions): deduplicated micro-segments (`<4m`), added relative turn instructions (`Bear`/`Turn left`/`Turn right`/`Continue straight`), and returned structured `stepDetails` with `maneuver` and `segmentCoords`.
+- Enhanced map route visuals in `frontend/src/components/CampusMap.jsx`: outer shadow + white casing + `#1a73e8` route line, bright `#F4D000` active step segment highlight, green `A` origin marker, red destination pin, and maneuver-specific icons (`StepIcon`).
+- Verified: 14/14 end-to-end checks passed, `stepDetails` + relative turns verified on `/api/locations/route`, `npm --prefix frontend run lint` (`0` errors, `7` warnings), and `npm --prefix frontend run build` (`1.03s`) succeeded.
+
 ### 2026-12-26 — OSM/Esri Satellite Styles, Clean Pin Labels & Google-Maps-Style Turn-by-Turn Navigation
 - Replaced the Carto fallback (which showed `API KEY REQUIRED` tiles) with keyless zero-cost **OpenStreetMap** (`street` default) + **Esri World Imagery** (`satellite`) + **OpenFreeMap** (`3D` vector) in `frontend/src/components/CampusMap.jsx` via a `Map | Satellite | 3D` switcher and recenter button.
 - Upgraded navigation to a Google Maps-style experience: solid `#1a73e8` route polyline with white casing, automatic `fitBounds`, origin/destination swap (`ArrowUpDown`), clickable turn-by-turn steps, floating green top turn-by-turn banner (`Prev`/`Next` step + `Simulate Walk` live preview along route waypoints), and decluttered POI/Peer pins (floating name pills shown only on selected/destination markers).
